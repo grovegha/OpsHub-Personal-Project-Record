@@ -1,0 +1,19 @@
+{
+  "name": "OpsHub — Multi-Role & Cashflow Reporting",
+  "short_name": "OpsHub",
+  "description": "Sistem kendali laporan harian hingga tahunan, pelacak parent pekerjaan, reimburse, dan cash advance berbasis Laravel.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

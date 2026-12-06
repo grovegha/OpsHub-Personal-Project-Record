@@ -1,0 +1,20 @@
+# Proteksi Lapis Kedua: Jika pengguna tidak sengaja menaruh seluruh folder Laravel
+# langsung di dalam folder subdomain (bukan mengarahkan Document Root ke /public),
+# aturan ini memblokir akses ke .env / database / storage dan meneruskan request ke public/.
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Blokir keras akses langsung ke file sensitif dan direktori internal
+    RewriteRule ^(^\.env|artisan|composer\.(json|lock)|storage/|database/|bootstrap/|config/|app/|routes/|resources/|vendor/) - [F,L,NC]
+
+    # Arahkan seluruh trafik lainnya ke dalam folder public/
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteRule ^(.*)$ public/$1 [L,QSA]
+</IfModule>
+
+<FilesMatch "^\.">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+</FilesMatch>

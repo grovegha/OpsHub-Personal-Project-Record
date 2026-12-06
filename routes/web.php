@@ -1,0 +1,49 @@
+<?php
+
+use App\Http\Controllers\AuthController;
+use App\Http\Controllers\OpsHubController;
+use App\Http\Controllers\ReportAndBackupController;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/', fn () => view('opshub'));
+
+Route::prefix('opshub-api')->group(function () {
+    Route::get('/auth/status', [AuthController::class, 'status']);
+    Route::post('/auth/setup', [AuthController::class, 'setupOwner']);
+    Route::post('/auth/login', [AuthController::class, 'login']);
+    Route::post('/auth/logout', [AuthController::class, 'logout']);
+
+    Route::middleware('auth')->group(function () {
+        Route::get('/bootstrap', [OpsHubController::class, 'bootstrap']);
+        Route::post('/entities/save', [OpsHubController::class, 'saveEntity']);
+        Route::post('/entities/delete', [OpsHubController::class, 'deleteEntity']);
+        Route::post('/parents/save', [OpsHubController::class, 'saveParent']);
+        Route::post('/parents/delete', [OpsHubController::class, 'deleteParent']);
+
+        Route::get('/daily', [OpsHubController::class, 'getDaily']);
+        Route::post('/daily/header', [OpsHubController::class, 'saveDailyHeader']);
+        Route::post('/daily/log/save', [OpsHubController::class, 'saveWorkLog']);
+        Route::post('/daily/log/delete', [OpsHubController::class, 'deleteWorkLog']);
+
+        Route::post('/plans/save', [OpsHubController::class, 'savePlan']);
+        Route::post('/plans/status', [OpsHubController::class, 'updatePlanStatus']);
+        Route::post('/plans/delete', [OpsHubController::class, 'deletePlan']);
+
+        Route::get('/cashflow', [OpsHubController::class, 'getCashflow']);
+        Route::post('/cashflow/save', [OpsHubController::class, 'saveCashTx']);
+        Route::post('/cashflow/settle', [OpsHubController::class, 'settleReimburse']);
+        Route::post('/cashflow/delete', [OpsHubController::class, 'deleteCashTx']);
+
+        Route::get('/reports/period', [ReportAndBackupController::class, 'getPeriodReport']);
+
+        Route::post('/receipts/upload', [ReportAndBackupController::class, 'uploadReceipt']);
+        Route::get('/receipts/{filename}', [ReportAndBackupController::class, 'streamReceipt'])
+            ->where('filename', '[a-zA-Z0-9_.-]+');
+
+        Route::get('/backup/export', [ReportAndBackupController::class, 'exportBackup']);
+        Route::post('/backup/import', [ReportAndBackupController::class, 'importBackup']);
+        Route::post('/demo/clear', [ReportAndBackupController::class, 'clearAllData']);
+    });
+});
+
+Route::get('/login', fn () => redirect('/'))->name('login');
