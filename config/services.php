@@ -28,6 +28,12 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    'opshub_ai' => [
+        'enabled' => env('OPSHUB_AI_ENABLED', false),
+        'key' => env('OPENAI_API_KEY'),
+        'model' => env('OPSHUB_AI_MODEL', 'gpt-4.1-mini'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

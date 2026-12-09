@@ -1,9 +1,19 @@
-const CACHE_NAME = 'opshub-laravel-v3.2';
+const CACHE_NAME = 'opshub-laravel-v3.3.0-rc';
 const SHELL_ASSETS = [
-  './manifest.json',
-  './assets/styles.css?v=3.2',
-  './assets/app.js?v=3.2',
-  './assets/icon.svg'
+  './manifest.json?v=3.3.0-rc',
+  './assets/styles.css?v=3.3.0-rc',
+  './assets/app.js?v=3.3.0-rc',
+  './favicon.ico',
+  './assets/brand/opshub-favicon.svg',
+  './assets/brand/opshub-icon-dark.svg',
+  './assets/brand/opshub-icon-light.svg',
+  './assets/brand/opshub-lockup-dark.svg',
+  './assets/brand/opshub-lockup-light.svg',
+  './assets/brand/opshub-mark-mono.svg',
+  './assets/brand/opshub-apple-touch.png',
+  './assets/brand/opshub-pwa-192.png',
+  './assets/brand/opshub-pwa-512.png',
+  './assets/brand/opshub-pwa-maskable-512.png'
 ];
 
 self.addEventListener('install', (event) => {

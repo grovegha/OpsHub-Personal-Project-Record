@@ -191,6 +191,7 @@ class OpsHubController extends Controller
             ->get()
             ->map(fn (WorkLog $wl) => [
                 'id' => $wl->id,
+                'parent_id' => (int) $wl->parent_id,
                 'owner_name' => $wl->user?->name ?? 'Member',
                 'report_date' => $wl->report_date->format('Y-m-d'),
                 'log_time' => substr((string) $wl->log_time, 0, 5),
@@ -873,9 +874,14 @@ class OpsHubController extends Controller
     public function getCashflow(Request $request): JsonResponse
     {
         [$userIds, $isSuperadmin] = $this->resolveScope($request);
+        $filters = $request->validate([
+            'page' => ['sometimes', 'integer', 'min:1'],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('date_from'), 'after_or_equal:date_from')],
+            'search' => ['nullable', 'string', 'max:100'],
+        ]);
         $entityId = (int) $request->query('entity_id', 0);
         $statusFilter = (string) $request->query('status', 'ALL');
-
         $query = CashTransaction::with(['parent.entity', 'user:id,username,name'])
             ->whereIn('user_id', $userIds)
             ->orderByDesc('tx_date')
@@ -884,21 +890,29 @@ class OpsHubController extends Controller
         if ($entityId > 0) {
             $query->whereHas('parent', fn ($q) => $q->where('entity_id', $entityId));
         }
+        if (isset($filters['date_from'])) {
+            $query->where('tx_date', '>=', $filters['date_from']);
+        }
+        if (isset($filters['date_to'])) {
+            $query->where('tx_date', '<=', $filters['date_to']);
+        }
+        if (filled($filters['search'] ?? null)) {
+            $term = '%'.strtr(mb_strtolower($filters['search']), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+            $query->where(function ($match) use ($term) {
+                $match->whereRaw("LOWER(item_label) LIKE ? ESCAPE '!'", [$term])
+                    ->orWhereRaw("LOWER(notes) LIKE ? ESCAPE '!'", [$term])
+                    ->orWhereHas('parent', fn ($parent) => $parent->whereRaw("LOWER(title) LIKE ? ESCAPE '!'", [$term]));
+            });
+        }
+        if ($statusFilter !== 'ALL') {
+            $query->withLedgerStatus($statusFilter);
+        }
 
+        $page = isset($filters['page']) ? $query->paginate(30) : null;
         $today = Carbon::today();
         $items = [];
 
-        foreach ($query->get() as $ct) {
-            $status = $ct->reimburse_status;
-            if ($statusFilter !== 'ALL') {
-                if ($statusFilter === 'OUTSTANDING' && !in_array($status, ['UNPAID', 'PARTIAL'], true)) {
-                    continue;
-                }
-                if ($statusFilter !== 'OUTSTANDING' && $status !== $statusFilter && $ct->tx_type !== $statusFilter) {
-                    continue;
-                }
-            }
-
+        foreach ($page ?? $query->get() as $ct) {
             $items[] = [
                 'id' => $ct->id,
                 'owner_name' => $ct->user?->name ?? 'Member',
@@ -910,7 +924,7 @@ class OpsHubController extends Controller
                 'amount_total' => (float) $ct->amount_total,
                 'amount_reimbursed' => (float) $ct->amount_reimbursed,
                 'outstanding' => $ct->outstanding,
-                'reimburse_status' => $status,
+                'reimburse_status' => $ct->reimburse_status,
                 'reimbursed_date' => $ct->reimbursed_date?->format('Y-m-d'),
                 'receipt_key' => $ct->receipt_key,
                 'notes' => $ct->notes,
@@ -928,6 +942,11 @@ class OpsHubController extends Controller
             'ok' => true,
             'read_only' => $isSuperadmin,
             'transactions' => $items,
+            ...($page ? ['pagination' => [
+                'page' => $page->currentPage(),
+                'last_page' => $page->lastPage(),
+                'total' => $page->total(),
+            ]] : []),
         ]);
     }
 

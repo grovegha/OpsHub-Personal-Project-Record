@@ -43,3 +43,18 @@ When building incremental updates from Windows for Linux cPanel extraction, alwa
 ```bash
 python scripts/build_cpanel_patch.py v2.4 --git
 ```
+
+
+## Patch v3.3.0 dan Saran AI
+
+Patch v3.3.0 memakai paket cPanel v3.2 sebagai dasar. Ekstrak file patch ke direktori aplikasi Laravel. Penyimpanan draf teks berjalan di browser tanpa perubahan skema basis data pada patch ini.
+
+Untuk mengaktifkan **Bantu isi dari catatan**, isi konfigurasi di `.env` pada server:
+
+```dotenv
+OPSHUB_AI_ENABLED=true
+OPENAI_API_KEY=
+OPSHUB_AI_MODEL=gpt-4.1-mini
+```
+
+Isi `OPENAI_API_KEY` dengan kunci OpenAI API milik deployment. Jika konfigurasi atau route Laravel memakai cache, bangun ulang cache setelah mengganti file dan konfigurasi. Saat pengguna meminta saran, aplikasi mengirim teks catatan dan pilihan proyek dari akun tersebut ke OpenAI. Pengguna meninjau isian sebelum menyimpan pekerjaan. Pengaturan bawaan membuat fitur AI nonaktif.

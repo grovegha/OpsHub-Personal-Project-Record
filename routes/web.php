@@ -3,6 +3,7 @@
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\OpsHubController;
 use App\Http\Controllers\ReportAndBackupController;
+use App\Http\Controllers\WorkLogDraftController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => view('opshub'));
@@ -27,6 +28,7 @@ Route::prefix('opshub-api')->group(function () {
 
         Route::get('/daily', [OpsHubController::class, 'getDaily']);
         Route::post('/daily/header', [OpsHubController::class, 'saveDailyHeader']);
+        Route::post('/daily/log/suggest', WorkLogDraftController::class)->middleware('throttle:6,1');
         Route::post('/daily/log/save', [OpsHubController::class, 'saveWorkLog']);
         Route::post('/daily/log/delete', [OpsHubController::class, 'deleteWorkLog']);
 

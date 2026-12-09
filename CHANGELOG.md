@@ -5,6 +5,28 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [3.3.0] - Unreleased
+
+### Added
+- Searchable project and routine picker for work logs, plans, and standalone cash transactions.
+- Local text drafts for new work logs, scoped to the signed-in account and report date.
+- Optional AI suggestions for work logs, with review before applying suggestions or saving a log.
+
+### Changed
+- Put the work log editor first in the daily view and collapse optional fields.
+- Reflow cash and project tables on narrow screens and keep archive actions inside the viewport.
+- Show due work before project progress and surface recently used projects in the picker.
+- Load archive images when their appendix is opened and prepare selected images before printing.
+- Format PDF reports for A4 with page numbers, keep headings with their content, and suggest filenames based on the selected period.
+- Apply the new OpsHub identity to sign-in, navigation, report headers, favicons, and PWA app icons.
+- Let users print with unavailable attachment references marked. An unavailable logo no longer blocks printing.
+- Add transaction search, date presets, server-side status filters, and 30-row ledger pages.
+- Keep active uploads separate between work log forms and wait for attachments before saving.
+
+The v3.3 patch targets instances already on the v3.2 cPanel package.
+
+---
+
 ## [2.3.0] - 2026-12-06
 
 ### Added

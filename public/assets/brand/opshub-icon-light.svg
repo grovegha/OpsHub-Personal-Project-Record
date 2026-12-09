@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none" role="img" aria-label="OpsHub Icon Light">
+  <rect x="4" y="4" width="504" height="504" rx="108" fill="#fafafa" stroke="#e4e4e7" stroke-width="8"/>
+  <path d="M304 112H128C119.163 112 112 119.163 112 128V384C112 392.837 119.163 400 128 400H384C392.837 400 400 392.837 400 384V208" stroke="#09090b" stroke-width="36" stroke-linecap="square"/>
+  <rect x="336" y="96" width="80" height="80" rx="16" fill="#dc2626"/>
+  <rect x="168" y="184" width="96" height="36" rx="8" fill="#09090b"/>
+  <rect x="168" y="248" width="144" height="36" rx="8" fill="#09090b"/>
+  <rect x="168" y="312" width="176" height="36" rx="8" fill="#09090b"/>
+</svg>

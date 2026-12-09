@@ -340,16 +340,15 @@ function showAuthScreen(setupRequired, errMsg = '') {
 }
 
 async function enterApp() {
-  document.getElementById('auth-screen').classList.add('hidden');
-  document.getElementById('app-shell').classList.remove('hidden');
-  applyRoleUiState();
-
   await refreshBootstrap();
   state.selectedDate = state.today;
   document.getElementById('daily-date').value = state.selectedDate;
   document.getElementById('report-ref-date').value = state.today;
   document.getElementById('log-time').value = nowTimeStr();
+  restoreWorkLogDraft();
   switchView('dashboard');
+  document.getElementById('auth-screen').classList.add('hidden');
+  document.getElementById('app-shell').classList.remove('hidden');
 }
 
 async function refreshBootstrap() {
@@ -368,9 +367,9 @@ async function refreshBootstrap() {
   populateSuperadminMemberFilter();
   populateEntitySelects();
   populateParentSelects();
-  renderDashboardView();
-  renderMasterTables();
-  renderAdvanceSummaryCards();
+  if (state.activeView === 'dashboard') renderDashboardView();
+  if (state.activeView === 'configuration') renderMasterTables();
+  if (state.activeView === 'cashflow') renderAdvanceSummaryCards();
 }
 
 function populateSuperadminMemberFilter() {
@@ -404,11 +403,147 @@ function populateEntitySelects() {
         return `<option value="${e.id}">[${esc(e.code)}] ${esc(e.name)}${esc(ownerSuffix)}</option>`;
       })
       .join('');
-  document.getElementById('report-entity-filter').innerHTML = filterOpts;
-  document.getElementById('cash-filter-entity').innerHTML = filterOpts;
+  for (const id of ['report-entity-filter', 'cash-filter-entity']) {
+    const filter = document.getElementById(id);
+    const previous = filter.value;
+    filter.innerHTML = filterOpts;
+    if (Array.from(filter.options).some((option) => option.value === previous)) filter.value = previous;
+  }
 }
 
-function populateParentSelects(selectedParentId = '') {
+const projectFieldIds = ['log-parent-select', 'plan-parent-select', 'sc-parent'];
+
+function refreshProjectTrigger(select) {
+  const trigger = document.getElementById(`${select.id}-trigger`);
+  if (!trigger) return;
+  const parent = state.parents.find((item) => String(item.id) === select.value);
+  trigger.firstElementChild.textContent = parent?.title
+    || (select.value === '__NEW__' ? 'Proyek atau rutinitas baru' : 'Pilih proyek atau rutinitas');
+  trigger.classList.toggle('is-placeholder', !select.value);
+  if (select.value) trigger.removeAttribute('aria-invalid');
+}
+
+function initProjectPicker() {
+  const dialog = document.getElementById('project-picker');
+  if (!dialog.showModal) return;
+  const search = document.getElementById('project-picker-search');
+  const results = document.getElementById('project-picker-results');
+  const footer = document.getElementById('project-picker-footer');
+  let activeSelect;
+
+  function renderResults() {
+    const terms = search.value.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
+    const groups = new Map();
+    const completed = [];
+    const active = new Map(state.parents.filter((parent) => parent.status === 'ACTIVE').map((parent) => [parent.id, parent]));
+    const recent = terms.length ? [] : Array.from(new Set(state.dashboard.recent_logs.map((log) => log.parent_id)))
+      .map((id) => active.get(id)).filter(Boolean).slice(0, 3);
+    if (recent.length) groups.set('Terakhir dipakai', recent);
+    for (const parent of state.parents) {
+      const text = [parent.title, parent.entity_name, parent.entity_code, parent.role_tag].join(' ').toLocaleLowerCase();
+      if (recent.includes(parent) || !terms.every((term) => text.includes(term))) continue;
+      if (parent.status === 'COMPLETED') {
+        completed.push(parent);
+        continue;
+      }
+      const group = `[${parent.entity_code}] ${parent.entity_name}`;
+      if (!groups.has(group)) groups.set(group, []);
+      groups.get(group).push(parent);
+    }
+    if (completed.length) groups.set('Selesai', completed);
+    results.innerHTML = [...groups].map(([group, items]) => `
+      <div class="project-picker-group">
+        <h3>${esc(group)}</h3>
+        ${items.map((parent) => `
+          <button type="button" class="project-picker-option" data-value="${esc(parent.id)}"
+            aria-pressed="${String(parent.id) === activeSelect.value}">
+            <strong>${esc(parent.title)}</strong>
+            <span>${esc(parent.entity_code)} / ${esc(parent.role_tag)} / ${parent.tracking_mode === 'ROUTINE' ? 'Rutin' : `${Number(parent.progress_pct || 0)}%`}</span>
+          </button>
+        `).join('')}
+      </div>
+    `).join('') || '<p class="empty-state" role="status">Tidak ada proyek atau rutinitas yang cocok.</p>';
+    results.scrollTop = 0;
+  }
+
+  function fitPickerToViewport() {
+    const viewport = window.visualViewport;
+    if (!dialog.open || !viewport) return;
+    dialog.style.setProperty('--picker-viewport-height', `${viewport.height}px`);
+    const inset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+    dialog.style.setProperty('--picker-keyboard-inset', `${inset}px`);
+  }
+
+  window.visualViewport?.addEventListener('resize', fitPickerToViewport);
+  window.visualViewport?.addEventListener('scroll', fitPickerToViewport);
+
+  function openPicker(select) {
+    activeSelect = select;
+    search.value = '';
+    footer.classList.toggle('hidden', select.id !== 'log-parent-select');
+    renderResults();
+    dialog.showModal();
+    fitPickerToViewport();
+    search.focus();
+  }
+
+  function choose(value) {
+    const select = activeSelect;
+    const changed = select.value !== value;
+    if (changed) select.value = value;
+    dialog.close();
+    if (changed) select.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  for (const fieldId of projectFieldIds) {
+    const select = document.getElementById(fieldId);
+    const label = document.querySelector(`label[for="${fieldId}"]`);
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.id = `${fieldId}-trigger`;
+    trigger.className = 'project-trigger';
+    trigger.setAttribute('aria-haspopup', 'dialog');
+    trigger.setAttribute('aria-controls', dialog.id);
+    trigger.innerHTML = '<span></span>';
+    label.id = `${fieldId}-label`;
+    label.htmlFor = trigger.id;
+    trigger.setAttribute('aria-labelledby', `${label.id} ${trigger.id}`);
+    select.after(trigger);
+    select.hidden = true;
+    refreshProjectTrigger(select);
+    trigger.addEventListener('click', () => openPicker(select));
+    select.addEventListener('change', () => refreshProjectTrigger(select));
+    select.addEventListener('invalid', (event) => {
+      event.preventDefault();
+      trigger.setAttribute('aria-invalid', 'true');
+      if (!dialog.open) {
+        trigger.focus();
+        openPicker(select);
+      }
+    });
+  }
+
+  search.addEventListener('input', renderResults);
+  search.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'Enter') return;
+    const options = results.querySelectorAll('button');
+    if (!options.length) return;
+    event.preventDefault();
+    if (event.key === 'Enter' && options.length === 1) {
+      choose(options[0].dataset.value);
+    } else {
+      options[0].focus();
+    }
+  });
+  results.addEventListener('click', (event) => {
+    const option = event.target.closest('[data-value]');
+    if (option) choose(option.dataset.value);
+  });
+  document.getElementById('project-picker-close').addEventListener('click', () => dialog.close());
+  document.getElementById('project-picker-new').addEventListener('click', () => choose('__NEW__'));
+}
+
+function populateParentSelects() {
   const activeParents = state.parents.filter((p) => p.status !== 'COMPLETED');
   const completedParents = state.parents.filter((p) => p.status === 'COMPLETED');
   const byEnt = {};
@@ -422,9 +557,8 @@ function populateParentSelects(selectedParentId = '') {
   Object.keys(byEnt).forEach((groupLabel) => {
     html += `<optgroup label="${esc(groupLabel)}">`;
     byEnt[groupLabel].forEach((p) => {
-      const sel = String(p.id) === String(selectedParentId) ? 'selected' : '';
       const suffix = p.tracking_mode === 'ROUTINE' ? ' (Rutin)' : ` (${p.progress_pct || 0}%)`;
-      html += `<option value="${p.id}" ${sel}>[${esc(p.role_tag)}] ${esc(p.title)}${esc(suffix)}</option>`;
+      html += `<option value="${p.id}">[${esc(p.role_tag)}] ${esc(p.title)}${esc(suffix)}</option>`;
     });
     html += `</optgroup>`;
   });
@@ -432,27 +566,29 @@ function populateParentSelects(selectedParentId = '') {
   if (completedParents.length) {
     html += `<optgroup label="Selesai (COMPLETED)">`;
     completedParents.forEach((p) => {
-      const sel = String(p.id) === String(selectedParentId) ? 'selected' : '';
-      html += `<option value="${p.id}" ${sel}>[${esc(p.entity_code)}/${esc(p.role_tag)}] ${esc(p.title)} (100%)</option>`;
+      html += `<option value="${p.id}">[${esc(p.entity_code)}/${esc(p.role_tag)}] ${esc(p.title)} (100%)</option>`;
     });
     html += `</optgroup>`;
   }
 
-  const logSelectHtml = html + `<option value="__NEW__">+ Buat Parent Pekerjaan Baru...</option>`;
-  document.getElementById('log-parent-select').innerHTML = logSelectHtml;
-  document.getElementById('plan-parent-select').innerHTML = html;
-  document.getElementById('sc-parent').innerHTML = html;
-
-  if (selectedParentId) {
-    document.getElementById('log-parent-select').value = String(selectedParentId);
+  for (const id of projectFieldIds) {
+    const select = document.getElementById(id);
+    const previous = select.value;
+    select.innerHTML = id === 'log-parent-select'
+      ? html + '<option value="__NEW__">+ Buat proyek atau rutinitas</option>'
+      : html;
+    select.value = Array.from(select.options).some((option) => option.value === previous) ? previous : '';
+    refreshProjectTrigger(select);
+    if (previous && !select.value) select.dispatchEvent(new Event('change', { bubbles: true }));
   }
 }
 
 // =========================================================================
 // VIEW NAVIGATION (6 VIEWS)
 // =========================================================================
-function switchView(viewName) {
+function switchView(viewName, dailyDate = state.selectedDate) {
   closeMobileSidebar();
+  const changedView = state.activeView !== viewName;
   state.activeView = viewName;
   document.querySelectorAll('.view-section').forEach((s) => s.classList.add('hidden'));
   const targetSection = document.getElementById(`view-${viewName}`);
@@ -462,13 +598,16 @@ function switchView(viewName) {
     btn.classList.toggle('active', btn.dataset.view === viewName);
   });
 
+  if (changedView) window.scrollTo(0, 0);
+
   if (viewName === 'dashboard') {
     renderDashboardView();
   } else if (viewName === 'daily') {
-    loadDailyView(state.selectedDate);
+    return loadDailyView(dailyDate);
   } else if (viewName === 'reports') {
     loadPeriodReport();
   } else if (viewName === 'cashflow') {
+    renderAdvanceSummaryCards();
     loadCashflowLedger();
   } else if (viewName === 'configuration') {
     renderMasterTables();
@@ -617,7 +756,7 @@ function renderDashboardView() {
           </div>
           ${
             !state.readOnly
-              ? `<button type="button" class="btn btn-sm btn-primary" onclick="jumpAndExecutePlan(${pl.id})">Eksekusi</button>`
+              ? `<button type="button" class="btn btn-sm btn-primary" onclick="jumpAndExecutePlan(${pl.id})">Catat dari rencana</button>`
               : ''
           }
         </div>
@@ -697,8 +836,7 @@ window.filterSuperadminMember = async function (userId) {
 };
 
 window.jumpAndExecutePlan = async function (planId) {
-  switchView('daily');
-  await loadDailyView(state.today);
+  await switchView('daily', state.today);
   window.usePlanAsWorkLog(planId);
 };
 
@@ -723,17 +861,17 @@ function setLogProgressUiValue(val, baseVal = null) {
   document.getElementById('log-prog-delta-label').textContent =
     `${state.logBaseProgress}% -> ${clean}% (${deltaStr})`;
 
+  document.getElementById('log-progress-summary').textContent = `${clean}%`;
   document.getElementById('log-auto-complete-wrap').classList.toggle('hidden', clean < 100);
 }
 
 function syncLogProgressVisibility(overrideBase = null, overrideAfter = null) {
   const selVal = document.getElementById('log-parent-select').value;
   const progPanel = document.getElementById('log-progress-panel');
-  const routNotice = document.getElementById('log-routine-notice');
 
   if (!selVal) {
+    progPanel.open = false;
     progPanel.classList.add('hidden');
-    routNotice.classList.add('hidden');
     return;
   }
 
@@ -750,10 +888,9 @@ function syncLogProgressVisibility(overrideBase = null, overrideAfter = null) {
   }
 
   if (mode === 'ROUTINE') {
+    progPanel.open = false;
     progPanel.classList.add('hidden');
-    routNotice.classList.remove('hidden');
   } else {
-    routNotice.classList.add('hidden');
     progPanel.classList.remove('hidden');
     const base = overrideBase !== null ? overrideBase : currentPct;
     const after = overrideAfter !== null ? overrideAfter : currentPct;
@@ -762,12 +899,18 @@ function syncLogProgressVisibility(overrideBase = null, overrideAfter = null) {
 }
 
 async function loadDailyView(dateStr) {
-  state.selectedDate = dateStr;
+  if (state.selectedDate !== dateStr) {
+    state.selectedDate = dateStr;
+    resetWorkLogForm();
+    restoreWorkLogDraft();
+  }
   document.getElementById('daily-date').value = dateStr;
   document.getElementById('label-logs-date').textContent = dateStr;
+  document.getElementById('log-form-date').textContent = new Date(`${dateStr}T00:00:00`).toLocaleDateString('id-ID', { dateStyle: 'long' });
   document.getElementById('plan-target-date').value = addDays(dateStr, 1);
 
   const data = await api('/daily', { params: withScopeParams({ date: dateStr }) });
+  if (state.selectedDate !== dateStr) return;
   state.dailyData = data;
 
   document.getElementById('daily-time').value = (data.report.report_time || '17:00').slice(0, 5);
@@ -820,13 +963,15 @@ window.usePlanAsWorkLog = function (planId) {
   const plan = (state.dailyData?.carryover_plans || []).find((x) => Number(x.id) === Number(planId));
   if (!plan) return;
   resetWorkLogForm();
-  document.getElementById('log-parent-select').value = String(plan.parent_id);
+  const select = document.getElementById('log-parent-select');
+  select.value = String(plan.parent_id);
+  refreshProjectTrigger(select);
   syncLogProgressVisibility();
   document.getElementById('log-description').value = plan.plan_text;
   document.getElementById('log-from-plan-id').value = String(plan.id);
   document.getElementById('from-plan-text').textContent = `Rencana: "${plan.plan_text}"`;
   document.getElementById('from-plan-banner').classList.remove('hidden');
-  document.getElementById('work-log-form-card').scrollIntoView({ behavior: 'smooth' });
+  showWorkLogForm();
 };
 
 window.changePlanStatus = async function (planId, status) {
@@ -842,6 +987,8 @@ window.removePlanItem = async function (planId) {
   await refreshBootstrap();
   await loadDailyView(state.selectedDate);
 };
+
+let workLogUploads = { pending: 0 };
 
 function createCashEntryRowDom(initial = {}) {
   const row = document.createElement('div');
@@ -929,9 +1076,13 @@ function createCashEntryRowDom(initial = {}) {
 
   fileInput.addEventListener('change', async () => {
     if (!fileInput.files || !fileInput.files[0]) return;
+    const uploads = workLogUploads;
+    uploads.pending++;
+    fileInput.disabled = true;
     infoBox.textContent = 'Mengunggah...';
     try {
       const up = await uploadReceiptFile(fileInput.files[0]);
+      if (uploads !== workLogUploads || !row.isConnected) return;
       keyInput.value = up.receipt_key;
       const sizeNote = up.compressed
         ? ` (${formatBytes(up.originalSize)} -> ${formatBytes(up.finalSize)})`
@@ -939,6 +1090,9 @@ function createCashEntryRowDom(initial = {}) {
       infoBox.innerHTML = `<a href="${receiptUrl(up.receipt_key)}" target="_blank" style="color:var(--text);font-weight:600;">Terunggah${esc(sizeNote)}</a>`;
     } catch (err) {
       infoBox.textContent = err.message;
+    } finally {
+      fileInput.disabled = false;
+      uploads.pending--;
     }
   });
 
@@ -976,12 +1130,16 @@ async function handleWorkDocFilesUpload(filesList) {
   if (!files.length) return;
   const statusEl = document.getElementById('log-doc-status');
   const grid = document.getElementById('log-doc-cards');
+  document.getElementById('log-evidence-option').open = true;
+  const uploads = workLogUploads;
+  uploads.pending++;
   statusEl.textContent = `Mengunggah ${files.length} berkas...`;
 
-  let uploadedCount = 0;
+  let failures = 0;
   for (const rawFile of files) {
     try {
       const up = await uploadReceiptFile(rawFile);
+      if (uploads !== workLogUploads) return;
       const sizeText = up.compressed
         ? `${formatBytes(up.originalSize)} -> ${formatBytes(up.finalSize)}`
         : formatBytes(up.finalSize);
@@ -993,27 +1151,172 @@ async function handleWorkDocFilesUpload(filesList) {
           sizeInfo: sizeText,
         })
       );
-      uploadedCount++;
-    } catch (err) {
-      alert(`Gagal mengunggah ${rawFile.name}: ${err.message}`);
+    } catch {
+      if (uploads !== workLogUploads) return;
+      failures++;
     }
   }
-  statusEl.textContent = uploadedCount > 0 ? `${uploadedCount} bukti terlampir.` : '';
+  uploads.pending--;
+  const uploaded = grid.childElementCount;
+  statusEl.textContent = `${uploaded} bukti terlampir.` + (failures ? ` ${failures} berkas gagal diunggah. Coba unggah lagi.` : '');
+}
+
+function showWorkLogForm() {
+  const card = document.getElementById('work-log-form-card');
+  card.focus({ preventScroll: true });
+  card.scrollIntoView({ block: 'start' });
+}
+
+const workLogDraftFields = [
+  'log-parent-select', 'log-time', 'log-description', 'log-output', 'log-external-link',
+  'new-parent-entity', 'new-parent-title', 'new-parent-role', 'new-parent-tracking',
+];
+
+function workLogDraftKey() {
+  if (!state.user.id || state.readOnly || document.getElementById('log-edit-id').value
+    || document.getElementById('log-from-plan-id').value) return null;
+  return `opshub:log-draft:${state.user.id}:${state.selectedDate}`;
+}
+
+function saveWorkLogDraft() {
+  const key = workLogDraftKey();
+  if (!key) return;
+  const fields = Object.fromEntries(workLogDraftFields.map((id) => [id, document.getElementById(id).value]));
+  try {
+    if (fields['log-parent-select'] || fields['log-description'].trim() || fields['log-output'] || fields['log-external-link']) {
+      localStorage.setItem(key, JSON.stringify(fields));
+    } else {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // Keep the form usable when browser storage is unavailable.
+  }
+}
+
+function restoreWorkLogDraft() {
+  const key = workLogDraftKey();
+  if (!key) return;
+  let fields;
+  try {
+    fields = JSON.parse(localStorage.getItem(key));
+  } catch {
+    return;
+  }
+  if (!fields) return;
+  for (const id of workLogDraftFields) {
+    if (typeof fields[id] === 'string') document.getElementById(id).value = fields[id];
+  }
+  const select = document.getElementById('log-parent-select');
+  document.getElementById('inline-new-parent-box').classList.toggle('hidden', select.value !== '__NEW__');
+  refreshProjectTrigger(select);
+  syncLogProgressVisibility();
+  document.getElementById('log-extra-option').open = Boolean(fields['log-output'] || fields['log-external-link']);
+  document.getElementById('log-save-status').textContent = 'Draf dari perangkat ini dipulihkan.';
+}
+
+function initWorkLogSuggestions() {
+  const button = document.getElementById('btn-suggest-log');
+  if (!button) return;
+  const status = document.getElementById('log-ai-status');
+  const result = document.getElementById('log-ai-result');
+  const description = document.getElementById('log-description');
+  const project = document.getElementById('log-parent-select');
+  const output = document.getElementById('log-output');
+  let pending;
+  const context = () => JSON.stringify([
+    state.selectedDate, description.value, output.value, project.value,
+    document.getElementById('log-edit-id').value, document.getElementById('log-from-plan-id').value,
+  ]);
+
+  button.addEventListener('click', async () => {
+    const note = description.value.trim();
+    if (!note) {
+      status.textContent = 'Tulis catatan pekerjaan dulu.';
+      description.focus();
+      return;
+    }
+    const before = context();
+    pending = null;
+    button.disabled = true;
+    result.classList.add('hidden');
+    status.textContent = 'Menyiapkan saran AI...';
+    try {
+      const draft = await api('/daily/log/suggest', {
+        method: 'POST', body: { note, parent_id: Number(project.value) || null },
+      });
+      if (before !== context()) {
+        status.textContent = 'Form telah berubah. Minta saran lagi untuk catatan yang sekarang.';
+        return;
+      }
+      pending = { draft, before };
+      const parent = state.parents.find((item) => item.id === Number(draft.parent_id));
+      document.getElementById('log-ai-project').textContent = parent ? `Proyek: ${parent.title}` : 'Pilih proyek sendiri.';
+      document.getElementById('log-ai-description').textContent = draft.description;
+      document.getElementById('log-ai-output').textContent = draft.output ? `Hasil: ${draft.output}` : '';
+      document.getElementById('log-ai-follow-up').textContent = draft.follow_up ? `Tindak lanjut: ${draft.follow_up}` : '';
+      status.textContent = 'Periksa saran sebelum dipakai.';
+      result.classList.remove('hidden');
+    } catch (err) {
+      status.textContent = err.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  document.getElementById('btn-apply-log-suggestion').addEventListener('click', () => {
+    if (!pending || pending.before !== context()) {
+      status.textContent = 'Form telah berubah. Minta saran lagi untuk catatan yang sekarang.';
+      result.classList.add('hidden');
+      return;
+    }
+    const { draft } = pending;
+    if (!project.value && Array.from(project.options).some((option) => option.value === String(draft.parent_id))) {
+      project.value = String(draft.parent_id);
+      project.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    description.value = draft.description;
+    if (!output.value && draft.output) {
+      output.value = draft.output;
+      document.getElementById('log-extra-option').open = true;
+    }
+    const planText = document.getElementById('plan-text');
+    if (draft.follow_up && !planText.value) {
+      planText.value = draft.follow_up;
+      const planParent = document.getElementById('plan-parent-select');
+      if (!planParent.value && Number(project.value)) {
+        planParent.value = project.value;
+        refreshProjectTrigger(planParent);
+      }
+    }
+    saveWorkLogDraft();
+    result.classList.add('hidden');
+    status.textContent = 'Saran sudah masuk ke form. Periksa sebelum menyimpan.';
+    description.focus();
+  });
 }
 
 function resetWorkLogForm() {
+  workLogUploads = { pending: 0 };
+  document.getElementById('btn-submit-work-log').disabled = false;
+  document.getElementById('work-log-form').inert = false;
   document.getElementById('log-edit-id').value = '';
   document.getElementById('log-from-plan-id').value = '';
   document.getElementById('from-plan-banner').classList.add('hidden');
-  document.getElementById('log-form-heading').textContent = 'Input Pekerjaan & Cashflow';
+  document.getElementById('log-form-heading').textContent = 'Catat Pekerjaan';
   document.getElementById('btn-cancel-edit-log').classList.add('hidden');
-  document.getElementById('btn-submit-work-log').textContent = 'Simpan Log Pekerjaan';
-  document.getElementById('log-parent-select').value = '';
+  document.getElementById('btn-submit-work-log').textContent = 'Simpan Pekerjaan';
+  const select = document.getElementById('log-parent-select');
+  select.value = '';
+  refreshProjectTrigger(select);
+  document.getElementById('log-save-status').textContent = '';
+  document.getElementById('log-ai-result')?.classList.add('hidden');
+  const aiStatus = document.getElementById('log-ai-status');
+  if (aiStatus) aiStatus.textContent = '';
+  document.querySelectorAll('#work-log-form .log-option').forEach((option) => { option.open = false; });
   document.getElementById('inline-new-parent-box').classList.add('hidden');
   document.getElementById('new-parent-title').value = '';
   document.getElementById('new-parent-tracking').value = 'PROJECT';
   document.getElementById('log-progress-panel').classList.add('hidden');
-  document.getElementById('log-routine-notice').classList.add('hidden');
   document.getElementById('log-auto-complete').checked = true;
   state.logBaseProgress = 0;
   document.getElementById('log-time').value = nowTimeStr();
@@ -1119,16 +1422,21 @@ window.editWorkLog = function (logId) {
   if (!lg) return;
   resetWorkLogForm();
   document.getElementById('log-edit-id').value = String(lg.id);
-  document.getElementById('log-form-heading').textContent = 'Edit Pekerjaan & Cashflow';
+  document.getElementById('log-form-heading').textContent = 'Edit Pekerjaan';
   document.getElementById('btn-cancel-edit-log').classList.remove('hidden');
   document.getElementById('btn-submit-work-log').textContent = 'Perbarui Log';
-  document.getElementById('log-parent-select').value = String(lg.parent_id);
+  const select = document.getElementById('log-parent-select');
+  select.value = String(lg.parent_id);
+  refreshProjectTrigger(select);
   syncLogProgressVisibility(lg.progress_before ?? null, lg.progress_after ?? null);
   document.getElementById('log-time').value = (lg.log_time || '09:00').slice(0, 5);
   document.getElementById('log-description').value = lg.work_description || '';
   document.getElementById('log-output').value = lg.output_summary || '';
   document.getElementById('log-external-link').value = lg.external_link || '';
 
+  document.getElementById('log-extra-option').open = Boolean(lg.output_summary || lg.external_link);
+  document.getElementById('log-evidence-option').open = Boolean(lg.attachments?.length);
+  document.getElementById('log-cash-option').open = Boolean(lg.cash_entries?.length);
   const docBox = document.getElementById('log-doc-cards');
   (lg.attachments || []).forEach((att) => {
     docBox.appendChild(createWorkDocCardDom(att));
@@ -1138,7 +1446,7 @@ window.editWorkLog = function (logId) {
   (lg.cash_entries || []).forEach((ce) => {
     cashBox.appendChild(createCashEntryRowDom(ce));
   });
-  document.getElementById('work-log-form-card').scrollIntoView({ behavior: 'smooth' });
+  showWorkLogForm();
 };
 
 window.removeWorkLog = async function (logId) {
@@ -1183,25 +1491,170 @@ function renderTomorrowPlansList(plans) {
 // =========================================================================
 // VIEW C: REPORT ARCHIVE (DAILY -> ANNUAL)
 // =========================================================================
+let reportRequest = 0;
+let printingReport = false;
+let restoreOpenReportPrint;
+
 async function loadPeriodReport() {
+  restoreOpenReportPrint?.();
+  clearReportPrintPrompt();
+  const request = ++reportRequest;
   const refDate = document.getElementById('report-ref-date').value || state.today;
   const entityId = document.getElementById('report-entity-filter').value || '0';
+  const button = document.getElementById('btn-print-report');
+  const status = document.getElementById('report-status');
+  button.disabled = true;
+  status.textContent = 'Memuat laporan...';
+  state.lastReportData = null;
+  document.getElementById('report-output-area').replaceChildren();
 
-  const res = await api('/reports/period', {
-    params: withScopeParams({
-      period_type: state.activePeriod,
-      ref_date: refDate,
-      entity_id: entityId,
-    }),
+  try {
+    const report = await api('/reports/period', {
+      params: withScopeParams({ period_type: state.activePeriod, ref_date: refDate, entity_id: entityId }),
+    });
+    if (request !== reportRequest) return;
+    state.lastReportData = report;
+    renderPeriodReportDom();
+    status.textContent = '';
+    button.disabled = printingReport;
+  } catch (err) {
+    if (request === reportRequest) status.textContent = `Gagal memuat laporan: ${err.message}`;
+  }
+}
+
+function startReportImages(appendix, loading) {
+  const images = Array.from(appendix.querySelectorAll('img[data-src]'));
+  for (const image of images) {
+    image.loading = loading;
+    if (image.complete && !image.naturalWidth) image.removeAttribute('src');
+    if (!image.hasAttribute('src')) image.src = image.dataset.src;
+  }
+  return images;
+}
+
+function reportDocumentTitle(meta, claimOnly = false) {
+  const label = (iso) => iso.split('-').reverse().join('-');
+  let title = meta.period_title;
+  if (meta.period_type === 'daily') {
+    const date = new Date(`${meta.start_date}T00:00:00Z`);
+    const day = new Intl.DateTimeFormat('id-ID', { weekday: 'long', timeZone: 'UTC' }).format(date);
+    title = `Daily Report ${day}, ${label(meta.start_date)}`;
+  } else if (meta.period_type === 'weekly') {
+    title = `Weekly Report ${label(meta.start_date)} s.d. ${label(meta.end_date)}`;
+  }
+  return claimOnly ? `Klaim Reimburse - ${title}` : title;
+}
+
+function renderReportGalleryRows(items, renderCard) {
+  const rows = [];
+  for (let index = 0; index < items.length; index += 2) {
+    rows.push(`<div class="receipt-gallery-row">${items.slice(index, index + 2).map(renderCard).join('')}</div>`);
+  }
+  return rows.join('');
+}
+
+function clearReportPrintPrompt() {
+  const proceed = document.getElementById('btn-print-missing-attachments');
+  proceed.classList.add('hidden');
+  proceed.onclick = null;
+}
+
+function openReportPrintDialog(report, appendices, missingImages, missingLogo) {
+  clearReportPrintPrompt();
+  document.getElementById('report-status').textContent = '';
+  const collapsed = appendices.filter((appendix) => !appendix.open);
+  const placeholders = missingImages.map((image) => {
+    const note = document.createElement('p');
+    note.className = 'report-print-placeholder';
+    note.textContent = `${image.alt}: gambar tidak tersedia saat dicetak.`;
+    image.classList.add('report-print-hide');
+    image.after(note);
+    return note;
   });
+  missingLogo?.classList.add('report-print-hide');
+  collapsed.forEach((appendix) => { appendix.open = true; });
+  const previousTitle = document.title;
+  document.title = reportDocumentTitle(report.meta, document.getElementById('chk-claim-only').checked);
+  const printMedia = window.matchMedia('print');
+  const finishOnMediaChange = (event) => { if (!event.matches) restore(); };
+  function restore() {
+    document.title = previousTitle;
+    collapsed.forEach((appendix) => { appendix.open = false; });
+    missingImages.forEach((image) => image.classList.remove('report-print-hide'));
+    missingLogo?.classList.remove('report-print-hide');
+    placeholders.forEach((note) => note.remove());
+    window.removeEventListener('afterprint', restore);
+    printMedia.removeEventListener('change', finishOnMediaChange);
+    restoreOpenReportPrint = undefined;
+  }
+  restoreOpenReportPrint = restore;
+  window.addEventListener('afterprint', restore, { once: true });
+  printMedia.addEventListener('change', finishOnMediaChange);
+  try {
+    window.print();
+  } catch {
+    restore();
+    document.getElementById('report-status').textContent = 'Dialog cetak tidak bisa dibuka. Coba cetak lagi.';
+  }
+}
 
-  state.lastReportData = res;
-  renderPeriodReportDom();
+async function printPeriodReport() {
+  if (!state.lastReportData || printingReport) return;
+  restoreOpenReportPrint?.();
+  clearReportPrintPrompt();
+  const report = state.lastReportData;
+  const content = document.getElementById('report-output-area').firstElementChild;
+  const button = document.getElementById('btn-print-report');
+  const status = document.getElementById('report-status');
+  const appendices = Array.from(document.querySelectorAll('#report-output-area .receipt-appendix-page:not(.claim-only-active)'))
+    .filter((section) => section.getClientRects().length);
+  const attachments = appendices.flatMap((appendix) => startReportImages(appendix, 'eager'));
+  const brandMark = content?.querySelector('.report-brand-mark');
+  const images = brandMark ? [brandMark, ...attachments] : attachments;
+  const decoded = new Set();
+  const stillCurrent = () => state.lastReportData === report && content?.isConnected && state.activeView === 'reports';
+  printingReport = true;
+  button.disabled = true;
+  status.textContent = attachments.length ? 'Menyiapkan lampiran untuk dicetak...' : '';
+  let timer;
+  try {
+    await Promise.race([
+      Promise.allSettled(images.map(async (image) => {
+        await image.decode();
+        decoded.add(image);
+      })),
+      new Promise((resolve) => { timer = setTimeout(resolve, 12000); }),
+    ]);
+    if (!stillCurrent()) return;
+    const missing = attachments.filter((image) => !decoded.has(image));
+    const missingLogo = decoded.has(brandMark) ? null : brandMark;
+    if (missing.length) {
+      const refs = missing.slice(0, 6).map((image) => image.alt).join(', ');
+      const more = missing.length > 6 ? ` dan ${missing.length - 6} lainnya` : '';
+      status.textContent = `Gambar belum tersedia: ${refs}${more}. Kamu bisa mencoba lagi atau tetap mencetak dengan penanda di posisi lampiran.`;
+      const proceed = document.getElementById('btn-print-missing-attachments');
+      proceed.classList.remove('hidden');
+      proceed.onclick = () => {
+        if (!stillCurrent()) return;
+        const stillMissing = missing.filter((image) => !decoded.has(image));
+        openReportPrintDialog(report, appendices, stillMissing, decoded.has(brandMark) ? null : missingLogo);
+      };
+      return;
+    }
+    openReportPrintDialog(report, appendices, [], missingLogo);
+  } finally {
+    clearTimeout(timer);
+    printingReport = false;
+    button.disabled = !state.lastReportData;
+  }
 }
 
 function renderPeriodReportDom() {
   const res = state.lastReportData;
   if (!res) return;
+  restoreOpenReportPrint?.();
+  clearReportPrintPrompt();
+  document.getElementById('report-status').textContent = '';
 
   const includeWorkDocs = document.getElementById('chk-include-work-docs').checked;
   const includeReceipts = document.getElementById('chk-include-receipts').checked;
@@ -1209,6 +1662,8 @@ function renderPeriodReportDom() {
   const claimOnlyClass = claimOnly ? 'claim-only-active' : '';
 
   const m = res.meta;
+  const isDaily = m.period_type === 'daily';
+  const title = reportDocumentTitle(m, claimOnly);
   const s = res.summary;
   const out = document.getElementById('report-output-area');
 
@@ -1222,8 +1677,8 @@ function renderPeriodReportDom() {
     ? res.entities_breakdown
         .map(
           (ent) => `
-          <div class="card hide-in-claim-only ${claimOnlyClass}">
-            <div class="card-header" style="border-bottom:2px solid var(--primary);padding-bottom:10px;">
+          <div class="card report-entity hide-in-claim-only ${claimOnlyClass}">
+            <div class="card-header report-section-heading">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 ${m.is_consolidated_division ? `<span class="badge badge-owner">${esc(ent.owner_name)}</span>` : ''}
                 <span class="badge badge-entity" style="background:${esc(ent.entity_color)};">${esc(ent.entity_code)}</span>
@@ -1238,8 +1693,8 @@ function renderPeriodReportDom() {
             ${ent.parents
               .map(
                 (pr) => `
-                <div style="margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--border);">
-                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:10px;">
+                <section class="report-project">
+                  <div class="report-project-heading">
                     <div>
                       <span class="badge badge-role">${esc(pr.role_tag)}</span>
                       <strong style="font-size:13.5px;margin-left:6px;">${esc(pr.parent_title)}</strong>
@@ -1268,9 +1723,9 @@ function renderPeriodReportDom() {
                           <table class="data-table">
                             <thead>
                               <tr>
-                                <th style="width:130px;">Waktu</th>
-                                <th>Deskripsi Eksekusi</th>
-                                <th style="width:230px;">Output</th>
+                                <th class="report-log-time ${isDaily ? 'is-daily' : ''}">${isDaily ? 'Jam' : 'Tanggal & Jam'}</th>
+                                <th>Pekerjaan</th>
+                                <th class="report-log-output">Hasil</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -1278,7 +1733,7 @@ function renderPeriodReportDom() {
                                 .map(
                                   (lg) => `
                                   <tr>
-                                    <td style="white-space:nowrap;font-family:var(--font-mono);">${esc(lg.report_date)} ${(lg.log_time || '').slice(0, 5)}</td>
+                                    <td style="white-space:nowrap;font-family:var(--font-mono);">${isDaily ? '' : `${esc(lg.report_date)} `}${esc((lg.log_time || '').slice(0, 5))}</td>
                                     <td>
                                       <div style="white-space:pre-line;">${esc(lg.work_description)}</div>
                                       ${
@@ -1312,11 +1767,11 @@ function renderPeriodReportDom() {
 
                   ${
                     pr.cash_items.length
-                      ? `<div style="margin-top:8px;background:var(--surface-subtle);padding:8px 12px;border-radius:6px;border:1px solid var(--border);">
+                      ? `<div class="report-project-cash" style="margin-top:8px;background:var(--surface-subtle);padding:8px 12px;border-radius:6px;border:1px solid var(--border);">
                           ${pr.cash_items
                             .map(
                               (ci) => `
-                              <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;gap:8px;">
+                              <div class="report-cash-row" style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;gap:8px;">
                                 <span>
                                   <span style="font-family:var(--font-mono);">${esc(ci.tx_date)}</span>
                                   ${statusBadgeHtml(ci.reimburse_status, ci.tx_type)}
@@ -1331,7 +1786,7 @@ function renderPeriodReportDom() {
                         </div>`
                       : ''
                   }
-                </div>
+                </section>
               `
               )
               .join('')}
@@ -1344,7 +1799,7 @@ function renderPeriodReportDom() {
   const outstandingHtml = (res.outstanding_reimbursements || []).length
     ? `
       <div class="card">
-        <div class="card-header">
+        <div class="card-header report-section-heading">
           <h3 class="card-title">Rekapitulasi Klaim Reimburse Belum Lunas</h3>
         </div>
         <div class="table-wrap">
@@ -1381,7 +1836,7 @@ function renderPeriodReportDom() {
                 `
                 )
                 .join('')}
-              <tr style="background:var(--surface-alt);font-weight:700;">
+              <tr class="report-total-row" style="background:var(--surface-alt);font-weight:700;">
                 <td colspan="7" class="text-right">TOTAL SISA TAGIHAN REIMBURSE</td>
                 <td class="text-right" style="color:var(--swiss-red);font-size:13.5px;">${formatRp(s.reimburse_unpaid)}</td>
               </tr>
@@ -1395,7 +1850,7 @@ function renderPeriodReportDom() {
   const fwdHtml = (res.forward_plans || []).length
     ? `
       <div class="card hide-in-claim-only ${claimOnlyClass}">
-        <div class="card-header">
+        <div class="card-header report-section-heading">
           <h3 class="card-title">Rencana Kerja Lanjutan</h3>
         </div>
         <div class="table-wrap">
@@ -1433,15 +1888,13 @@ function renderPeriodReportDom() {
   const workEvidenceAppendixHtml =
     includeWorkDocs && workDocItems.length
       ? `
-      <div class="card receipt-appendix-page hide-in-claim-only ${claimOnlyClass}">
-        <div class="card-header" style="border-bottom:2px solid var(--primary);">
-          <h3 class="card-title">Lampiran Bukti Pekerjaan (#D-xx) — ${esc(m.period_title)}</h3>
+      <details class="card receipt-appendix-page hide-in-claim-only ${claimOnlyClass}">
+        <summary>
+          <h3 class="card-title">Lampiran Bukti Pekerjaan</h3>
           <span style="font-family:var(--font-mono);font-size:11.5px;font-weight:700;">${workDocItems.length} Berkas</span>
-        </div>
+        </summary>
         <div class="receipt-gallery-grid">
-          ${workDocItems
-            .map(
-              (wd) => `
+          ${renderReportGalleryRows(workDocItems, (wd) => `
               <div class="receipt-proof-card">
                 <div class="receipt-proof-header">
                   <div>
@@ -1464,15 +1917,13 @@ function renderPeriodReportDom() {
                           <div style="font-weight:700;margin-bottom:4px;">Dokumen PDF</div>
                           <a href="${receiptUrl(wd.file_key)}" target="_blank" style="color:var(--text);font-size:12px;">Buka PDF</a>
                         </div>`
-                      : `<img src="${receiptUrl(wd.file_key)}" alt="Bukti #${esc(wd.doc_ref)}" loading="eager" />`
+                      : `<img data-src="${receiptUrl(wd.file_key)}" alt="Bukti #${esc(wd.doc_ref)}" decoding="async" />`
                   }
                 </div>
               </div>
-            `
-            )
-            .join('')}
+            `)}
         </div>
-      </div>
+      </details>
     `
       : '';
 
@@ -1480,15 +1931,13 @@ function renderPeriodReportDom() {
   const receiptAppendixHtml =
     includeReceipts && galleryItems.length
       ? `
-      <div class="card receipt-appendix-page">
-        <div class="card-header" style="border-bottom:2px solid var(--primary);">
-          <h3 class="card-title">Lampiran Bukti Nota Kas (#N-xx) — ${esc(m.period_title)}</h3>
+      <details class="card receipt-appendix-page report-receipts">
+        <summary>
+          <h3 class="card-title">Lampiran Bukti Nota Kas</h3>
           <span style="font-family:var(--font-mono);font-size:11.5px;font-weight:700;">${galleryItems.length} Lampiran</span>
-        </div>
+        </summary>
         <div class="receipt-gallery-grid">
-          ${galleryItems
-            .map(
-              (gi) => `
+          ${renderReportGalleryRows(galleryItems, (gi) => `
               <div class="receipt-proof-card">
                 <div class="receipt-proof-header">
                   <div>
@@ -1512,31 +1961,27 @@ function renderPeriodReportDom() {
                           <div style="font-weight:700;margin-bottom:4px;">Nota PDF</div>
                           <a href="${receiptUrl(gi.receipt_key)}" target="_blank" style="color:var(--text);font-size:12px;">Buka PDF</a>
                         </div>`
-                      : `<img src="${receiptUrl(gi.receipt_key)}" alt="Nota #${esc(gi.receipt_ref)}" loading="eager" />`
+                      : `<img data-src="${receiptUrl(gi.receipt_key)}" alt="Nota #${esc(gi.receipt_ref)}" decoding="async" />`
                   }
                 </div>
               </div>
-            `
-            )
-            .join('')}
+            `)}
         </div>
-      </div>
+      </details>
     `
       : '';
 
   out.innerHTML = `
-    <div class="card" style="border-top:3px solid var(--primary);">
+    <div class="card report-cover" style="border-top:3px solid var(--primary);">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
-        <div>
-          <div style="font-family:var(--font-mono);font-size:11px;font-weight:700;text-transform:uppercase;color:var(--text-light);">${esc(scopeLabel)}</div>
-          <h2 style="font-size:19px;font-weight:800;letter-spacing:-0.02em;margin-top:2px;">
-            ${claimOnly ? 'Pengajuan Klaim Reimburse — ' : ''}${esc(m.period_title)}
-          </h2>
-          <div style="font-size:12px;color:var(--text-muted);font-family:var(--font-mono);margin-top:2px;">${esc(m.start_date)} s/d ${esc(m.end_date)}</div>
+        <div class="report-heading">
+          <img class="report-brand-mark" src="./assets/brand/opshub-mark-mono.svg" width="28" height="28" alt="OpsHub" />
+          <div>
+            <div style="font-family:var(--font-mono);font-size:11px;font-weight:700;text-transform:uppercase;color:var(--text-light);">${esc(scopeLabel)}</div>
+            <h2 style="font-size:19px;font-weight:800;letter-spacing:-0.02em;margin-top:2px;">${esc(title)}</h2>
+          </div>
         </div>
-        <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-light);text-align:right;">
-          ${esc(m.generated_at)}
-        </div>
+        <div class="report-export-time">Diekspor ${esc(m.generated_at)}</div>
       </div>
 
       <div class="kpi-grid" style="margin-top:16px;margin-bottom:0;">
@@ -1622,14 +2067,43 @@ function renderAdvanceSummaryCards() {
   `;
 }
 
-async function loadCashflowLedger() {
-  const entityId = document.getElementById('cash-filter-entity').value || '0';
-  const status = document.getElementById('cash-filter-status').value || 'ALL';
-  const res = await api('/cashflow', { params: withScopeParams({ entity_id: entityId, status }) });
+let cashRequest = 0;
+let cashPage = 1;
+
+async function loadCashflowLedger(page = cashPage) {
+  const request = ++cashRequest;
+  const status = document.getElementById('cash-ledger-status');
+  const container = document.getElementById('cash-ledger-table');
+  const params = withScopeParams({
+    entity_id: document.getElementById('cash-filter-entity').value || '0',
+    status: document.getElementById('cash-filter-status').value || 'ALL',
+    search: document.getElementById('cash-search').value.trim(),
+    date_from: document.getElementById('cash-date-from').value,
+    date_to: document.getElementById('cash-date-to').value,
+    page,
+  });
+  status.textContent = 'Memuat transaksi...';
+  container.inert = true;
+  let res;
+  try {
+    res = await api('/cashflow', { params });
+  } catch (err) {
+    if (request === cashRequest) {
+      status.textContent = `Gagal memuat transaksi: ${err.message}`;
+      state._lastCashRows = [];
+      container.replaceChildren();
+      container.inert = false;
+    }
+    return;
+  }
+  if (request !== cashRequest) return;
+  const pagination = res.pagination;
+  if (pagination && page > pagination.last_page) return loadCashflowLedger(pagination.last_page);
+  cashPage = pagination?.page || 1;
+  container.inert = false;
+  status.textContent = '';
   const rows = res.transactions || [];
   state._lastCashRows = rows;
-
-  const container = document.getElementById('cash-ledger-table');
   if (!rows.length) {
     container.innerHTML = `<div class="empty-state">Tidak ada transaksi kas yang sesuai filter.</div>`;
     return;
@@ -1637,7 +2111,7 @@ async function loadCashflowLedger() {
 
   container.innerHTML = `
     <div class="table-wrap">
-      <table class="data-table">
+      <table class="data-table mobile-row-table">
         <thead>
           <tr>
             <th>Tanggal</th>
@@ -1655,7 +2129,7 @@ async function loadCashflowLedger() {
             .map(
               (r) => `
               <tr>
-                <td style="white-space:nowrap;font-family:var(--font-mono);">${esc(r.tx_date)}<div style="font-size:10.5px;color:var(--text-light);">${r.age_days} hr</div></td>
+                <td class="mobile-row-date" style="white-space:nowrap;font-family:var(--font-mono);">${esc(r.tx_date)}<div style="font-size:10.5px;color:var(--text-light);">${r.age_days} hr</div></td>
                 <td>
                   <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
                     ${ownerBadgeHtml(r.owner_name)}
@@ -1663,7 +2137,7 @@ async function loadCashflowLedger() {
                   </div>
                   <div style="font-weight:600;margin-top:3px;">${esc(r.parent_title)}</div>
                 </td>
-                <td>
+                <td class="mobile-row-title">
                   <strong>${esc(r.item_label)}</strong>
                   ${r.notes ? `<div style="font-size:11.5px;color:var(--text-muted);">${esc(r.notes)}</div>` : ''}
                   ${
@@ -1673,14 +2147,14 @@ async function loadCashflowLedger() {
                   }
                 </td>
                 <td>${statusBadgeHtml(r.reimburse_status, r.tx_type)}</td>
-                <td class="text-right" style="font-weight:700;">${formatRp(r.amount_total)}</td>
-                <td class="text-right">${r.tx_type === 'REIMBURSE' ? formatRp(r.amount_reimbursed) : '-'}</td>
-                <td class="text-right" style="font-weight:700;color:${r.outstanding > 0 ? 'var(--swiss-red)' : 'var(--success)'};">
+                <td class="text-right mobile-row-value" style="font-weight:700;">${formatRp(r.amount_total)}</td>
+                <td class="text-right" data-mobile-label="Diganti">${r.tx_type === 'REIMBURSE' ? formatRp(r.amount_reimbursed) : '-'}</td>
+                <td class="text-right" data-mobile-label="Sisa piutang" style="font-weight:700;color:${r.outstanding > 0 ? 'var(--swiss-red)' : 'var(--success)'};">
                   ${r.tx_type === 'REIMBURSE' ? formatRp(r.outstanding) : '-'}
                 </td>
                 ${
                   !state.readOnly
-                    ? `<td style="white-space:nowrap;">
+                    ? `<td class="mobile-row-actions" style="white-space:nowrap;">
                         ${
                           r.tx_type === 'REIMBURSE'
                             ? `<button type="button" class="btn btn-sm btn-primary" onclick="openSettleModal(${r.id})">Cairkan</button>`
@@ -1697,6 +2171,13 @@ async function loadCashflowLedger() {
         </tbody>
       </table>
     </div>
+    ${pagination && pagination.last_page > 1 ? `
+      <div class="ledger-pagination">
+        <button type="button" class="btn btn-outline" data-cash-page="${cashPage - 1}" ${cashPage <= 1 ? 'disabled' : ''}>Sebelumnya</button>
+        <span>Halaman ${cashPage} dari ${pagination.last_page} · ${pagination.total} transaksi</span>
+        <button type="button" class="btn btn-outline" data-cash-page="${cashPage + 1}" ${cashPage >= pagination.last_page ? 'disabled' : ''}>Berikutnya</button>
+      </div>
+    ` : ''}
   `;
 }
 
@@ -1748,7 +2229,7 @@ function renderMasterTables() {
   } else {
     pWrap.innerHTML = `
       <div class="table-wrap">
-        <table class="data-table">
+        <table class="data-table mobile-row-table">
           <thead>
             <tr>
               <th>Entitas</th>
@@ -1770,7 +2251,7 @@ function renderMasterTables() {
                     ${ownerBadgeHtml(p.owner_name)}
                     <span class="badge badge-entity" style="background:${esc(p.entity_color)}">${esc(p.entity_code)}</span>
                   </td>
-                  <td><strong>${esc(p.title)}</strong>${p.description ? `<div style="font-size:11.5px;color:var(--text-muted);">${esc(p.description)}</div>` : ''}</td>
+                  <td class="mobile-row-title"><strong>${esc(p.title)}</strong>${p.description ? `<div style="font-size:11.5px;color:var(--text-muted);">${esc(p.description)}</div>` : ''}</td>
                   <td><span class="badge badge-role">${esc(p.role_tag)}</span></td>
                   <td>
                     ${
@@ -1782,12 +2263,12 @@ function renderMasterTables() {
                           </div>`
                     }
                   </td>
-                  <td><span style="font-family:var(--font-mono);font-size:11.5px;font-weight:700;">${esc(p.status)}</span></td>
-                  <td class="text-right">${p.log_count}</td>
-                  <td class="text-right" style="color:${p.unpaid_reimburse > 0 ? 'var(--swiss-red)' : 'var(--text-muted)'};font-weight:600;">${formatRp(p.unpaid_reimburse)}</td>
+                  <td class="mobile-row-value"><span style="font-family:var(--font-mono);font-size:11.5px;font-weight:700;">${esc(p.status)}</span></td>
+                  <td class="text-right" data-mobile-label="Log">${p.log_count}</td>
+                  <td class="text-right" data-mobile-label="Piutang" style="color:${p.unpaid_reimburse > 0 ? 'var(--swiss-red)' : 'var(--text-muted)'};font-weight:600;">${formatRp(p.unpaid_reimburse)}</td>
                   ${
                     !state.readOnly
-                      ? `<td style="white-space:nowrap;">
+                      ? `<td class="mobile-row-actions" style="white-space:nowrap;">
                           <button type="button" class="btn btn-sm btn-outline" onclick="editMasterParent(${p.id})">Edit</button>
                           <button type="button" class="btn btn-sm btn-danger" onclick="deleteMasterParent(${p.id})">Hapus</button>
                         </td>`
@@ -2184,7 +2665,10 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Dashboard Shortcuts
-  document.getElementById('btn-dash-to-daily').addEventListener('click', () => switchView('daily'));
+  document.getElementById('btn-dash-to-daily').addEventListener('click', () => {
+    switchView('daily').catch((err) => showToast(err.message));
+    showWorkLogForm();
+  });
   document.getElementById('btn-dash-to-reports').addEventListener('click', () => switchView('reports'));
   document.getElementById('btn-dash-to-config').addEventListener('click', () => switchView('configuration'));
   document.getElementById('btn-dash-to-plans').addEventListener('click', () => switchView('daily'));
@@ -2228,6 +2712,19 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Work Log Form Controls
+  initProjectPicker();
+  initWorkLogSuggestions();
+  const workLogForm = document.getElementById('work-log-form');
+  workLogForm.addEventListener('input', (event) => {
+    if (workLogDraftFields.includes(event.target.id)) saveWorkLogDraft();
+  });
+  workLogForm.addEventListener('change', (event) => {
+    if (workLogDraftFields.includes(event.target.id)) saveWorkLogDraft();
+  });
+  document.getElementById('work-log-form').addEventListener('invalid', (event) => {
+    const option = event.target.closest('.log-option');
+    if (option) option.open = true;
+  }, true);
   document.getElementById('log-parent-select').addEventListener('change', (e) => {
     const isNew = e.target.value === '__NEW__';
     document.getElementById('inline-new-parent-box').classList.toggle('hidden', !isNew);
@@ -2258,7 +2755,10 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('from-plan-banner').classList.add('hidden');
   });
 
-  document.getElementById('btn-cancel-edit-log').addEventListener('click', resetWorkLogForm);
+  document.getElementById('btn-cancel-edit-log').addEventListener('click', () => {
+    resetWorkLogForm();
+    restoreWorkLogDraft();
+  });
 
   // Work Evidence Multi-File Picker + Ctrl+V Screenshot Paste
   const docFileInput = document.getElementById('log-doc-files');
@@ -2296,6 +2796,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('work-log-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const submit = document.getElementById('btn-submit-work-log');
+    const status = document.getElementById('log-save-status');
+    if (submit.disabled) return;
+    if (workLogUploads.pending) {
+      status.textContent = 'Tunggu sampai bukti selesai diunggah sebelum menyimpan.';
+      return;
+    }
+    const uploads = workLogUploads;
+    const draftKey = workLogDraftKey();
+    const savedDate = state.selectedDate;
+    let submittedDraft;
+    if (draftKey) {
+      try { submittedDraft = localStorage.getItem(draftKey); } catch { /* Storage may be unavailable. */ }
+    }
     const selVal = document.getElementById('log-parent-select').value;
     let parentId = 0;
     let newParent = null;
@@ -2339,6 +2853,10 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     });
 
+    submit.disabled = true;
+    e.currentTarget.inert = true;
+    const form = e.currentTarget;
+    status.textContent = 'Menyimpan pekerjaan...';
     try {
       await api('/daily/log/save', {
         method: 'POST',
@@ -2358,12 +2876,34 @@ document.addEventListener('DOMContentLoaded', () => {
           cash_entries: cashEntries,
         },
       });
+    } catch (err) {
+      if (uploads === workLogUploads) status.textContent = `Gagal menyimpan: ${err.message}`;
+      else showToast(`Gagal menyimpan pekerjaan pada ${savedDate}.`);
+      return;
+    } finally {
+      if (uploads === workLogUploads) {
+        submit.disabled = false;
+        form.inert = false;
+      }
+    }
+
+    if (draftKey) {
+      try {
+        if (localStorage.getItem(draftKey) === submittedDraft) localStorage.removeItem(draftKey);
+      } catch {
+        // The server save has already completed.
+      }
+    }
+    if (uploads === workLogUploads) {
       resetWorkLogForm();
-      showToast('Log pekerjaan tersimpan.');
+      if (!draftKey) restoreWorkLogDraft();
+      status.textContent = 'Pekerjaan tersimpan.';
+    }
+    try {
       await refreshBootstrap();
       await loadDailyView(state.selectedDate);
-    } catch (err) {
-      alert(err.message);
+    } catch {
+      showToast('Pekerjaan tersimpan. Daftar belum berhasil diperbarui.');
     }
   });
 
@@ -2403,11 +2943,39 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('chk-include-work-docs').addEventListener('change', renderPeriodReportDom);
   document.getElementById('chk-include-receipts').addEventListener('change', renderPeriodReportDom);
   document.getElementById('chk-claim-only').addEventListener('change', renderPeriodReportDom);
-  document.getElementById('btn-print-report').addEventListener('click', () => window.print());
+  document.getElementById('report-output-area').addEventListener('toggle', (event) => {
+    const appendix = event.target;
+    if (appendix.matches('.receipt-appendix-page') && appendix.open && !printingReport) {
+      startReportImages(appendix, 'lazy');
+    }
+  }, true);
+  document.getElementById('btn-print-report').addEventListener('click', printPeriodReport);
 
   // Cashflow Controls
-  document.getElementById('cash-filter-entity').addEventListener('change', loadCashflowLedger);
-  document.getElementById('cash-filter-status').addEventListener('change', loadCashflowLedger);
+  const cashFilters = document.getElementById('cash-filter-form');
+  cashFilters.addEventListener('submit', (event) => {
+    event.preventDefault();
+    loadCashflowLedger(1);
+  });
+  cashFilters.addEventListener('reset', () => setTimeout(() => loadCashflowLedger(1), 0));
+  document.getElementById('cash-filter-entity').addEventListener('change', () => loadCashflowLedger(1));
+  document.getElementById('cash-filter-status').addEventListener('change', () => loadCashflowLedger(1));
+  document.getElementById('btn-cash-this-month').addEventListener('click', () => {
+    const first = `${state.today.slice(0, 7)}-01`;
+    const next = new Date(`${first}T00:00:00Z`);
+    next.setUTCMonth(next.getUTCMonth() + 1, 0);
+    document.getElementById('cash-date-from').value = first;
+    document.getElementById('cash-date-to').value = next.toISOString().slice(0, 10);
+    loadCashflowLedger(1);
+  });
+  document.getElementById('btn-cash-unpaid').addEventListener('click', () => {
+    document.getElementById('cash-filter-status').value = 'OUTSTANDING';
+    loadCashflowLedger(1);
+  });
+  document.getElementById('cash-ledger-table').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-cash-page]');
+    if (button) loadCashflowLedger(Number(button.dataset.cashPage));
+  });
 
   document.getElementById('settle-reimbursed-input').addEventListener('input', updateSettlePreview);
   document.getElementById('btn-settle-full').addEventListener('click', () => {

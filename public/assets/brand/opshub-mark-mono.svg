@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="OpsHub Monochrome Mark">
+  <path d="M38 10H12C10.895 10 10 10.895 10 12V52C10 53.105 10.895 54 12 54H52C53.105 54 54 53.105 54 52V26" stroke="currentColor" stroke-width="5" stroke-linecap="square"/>
+  <rect x="43" y="8" width="13" height="13" rx="2.5" fill="currentColor"/>
+  <rect x="18" y="21" width="14" height="5" rx="1" fill="currentColor"/>
+  <rect x="18" y="30" width="21" height="5" rx="1" fill="currentColor"/>
+  <rect x="18" y="39" width="26" height="5" rx="1" fill="currentColor"/>
+</svg>

@@ -6,9 +6,10 @@
   <meta name="theme-color" content="#09090b" />
   <meta name="csrf-token" content="{{ csrf_token() }}" />
   <title>OpsHub</title>
-  <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
-  <link rel="apple-touch-icon" href="./assets/icon.svg" />
+  <link rel="manifest" href="./manifest.json?v=3.3.0-rc" />
+  <link rel="icon" href="./favicon.ico" sizes="16x16 32x32 48x48" />
+  <link rel="icon" type="image/svg+xml" href="./assets/brand/opshub-favicon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./assets/brand/opshub-apple-touch.png" />
   <script>
     (function() {
       try {
@@ -21,20 +22,15 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./assets/styles.css?v=3.2" />
+  <link rel="stylesheet" href="./assets/styles.css?v=3.3.0-rc" />
 </head>
 <body>
 
   <!-- AUTHENTICATION SCREEN -->
   <div id="auth-screen" class="auth-wrapper hidden">
     <div class="auth-card">
-      <div class="auth-brand" style="justify-content:space-between;">
-        <div style="display:flex;align-items:center;gap:12px;">
-          <div class="auth-brand-mark">OH</div>
-          <div>
-            <h1>OpsHub</h1>
-          </div>
-        </div>
+      <div class="auth-brand">
+        <h1 class="auth-brand-logo" aria-label="OpsHub"></h1>
         <button type="button" class="theme-toggle-btn js-theme-toggle" title="Ganti Tema Light / Dark" aria-label="Ganti Tema">
           <svg class="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
           <svg class="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
@@ -83,7 +79,7 @@
         <button type="button" id="btn-open-mobile-sidebar" class="theme-toggle-btn" title="Buka Menu Sidebar" aria-label="Buka Sidebar">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
         </button>
-        <span class="brand-square">OH</span>
+        <span class="brand-square" aria-hidden="true"></span>
         <span class="sidebar-title">OpsHub</span>
         <span id="mobile-role-pill" class="role-pill">MEMBER</span>
       </div>
@@ -103,7 +99,7 @@
       <aside class="sidebar no-print">
         <div class="sidebar-header">
           <div class="brand-lockup">
-            <span class="brand-square">OH</span>
+            <span class="brand-square" aria-hidden="true"></span>
             <span class="sidebar-title">OpsHub</span>
             <span id="desktop-role-pill" class="role-pill">MEMBER</span>
           </div>
@@ -211,7 +207,7 @@
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" class="btn btn-outline" id="btn-dash-to-reports">Buka Report Archive</button>
-              <button type="button" class="btn btn-primary write-only" id="btn-dash-to-daily">+ Isi Daily Report</button>
+              <button type="button" class="btn btn-primary write-only" id="btn-dash-to-daily">+ Catat Pekerjaan</button>
             </div>
           </div>
 
@@ -219,7 +215,6 @@
             <div class="kpi-card">
               <div class="kpi-head">
                 <span class="kpi-label">Log Hari Ini</span>
-                <span class="kpi-index">01</span>
               </div>
               <div class="kpi-val" id="kpi-today-logs">0</div>
               <div class="kpi-sub" id="kpi-month-logs">0 log bulan ini</div>
@@ -227,7 +222,6 @@
             <div class="kpi-card">
               <div class="kpi-head">
                 <span class="kpi-label">Proyek Aktif</span>
-                <span class="kpi-index">02</span>
               </div>
               <div class="kpi-val" id="kpi-active-parents">0</div>
               <div class="kpi-sub" id="kpi-completed-parents">0 selesai</div>
@@ -235,7 +229,6 @@
             <div class="kpi-card">
               <div class="kpi-head">
                 <span class="kpi-label">Piutang Reimburse</span>
-                <span class="kpi-index">03</span>
               </div>
               <div class="kpi-val is-alert" id="kpi-unpaid-reimburse">Rp 0</div>
               <div class="kpi-sub" id="kpi-unpaid-count">0 item belum cair</div>
@@ -243,7 +236,6 @@
             <div class="kpi-card">
               <div class="kpi-head">
                 <span class="kpi-label">Saldo Uang Muka</span>
-                <span class="kpi-index">04</span>
               </div>
               <div class="kpi-val" id="kpi-advance-net">Rp 0</div>
               <div class="kpi-sub" id="kpi-advance-flow">Masuk Rp 0 · Keluar Rp 0</div>
@@ -258,23 +250,23 @@
             <div id="dash-division-matrix-table"></div>
           </div>
 
-          <div class="bento-2col">
-            <!-- Active Project Progress -->
-            <div class="card">
-              <div class="card-header">
-                <h2 class="card-title">Progres Parent & Proyek Aktif</h2>
-                <button type="button" class="btn btn-sm btn-outline" id="btn-dash-to-config">Kelola</button>
-              </div>
-              <div id="dash-active-projects"></div>
-            </div>
-
+          <div class="bento-2col dash-work-overview">
             <!-- Due / Carryover Plans -->
             <div class="card">
               <div class="card-header">
-                <h2 class="card-title">Antrean Plan Jatuh Tempo (<span id="kpi-due-plans">0</span>)</h2>
-                <button type="button" class="btn btn-sm btn-outline" id="btn-dash-to-plans">Daily Report</button>
+                <h2 class="card-title">Perlu ditindaklanjuti (<span id="kpi-due-plans">0</span>)</h2>
+                <button type="button" class="btn btn-sm btn-outline" id="btn-dash-to-plans">Buka Harian</button>
               </div>
               <div id="dash-due-plans"></div>
+            </div>
+
+            <!-- Active Project Progress -->
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">Progres proyek aktif</h2>
+                <button type="button" class="btn btn-sm btn-outline" id="btn-dash-to-config">Kelola</button>
+              </div>
+              <div id="dash-active-projects"></div>
             </div>
           </div>
 
@@ -314,42 +306,13 @@
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-header">
-              <h2 class="card-title">Identitas Tanggal Laporan</h2>
-            </div>
-
-            <div class="form-grid">
-              <div class="col-3">
-                <label class="field-label">Tanggal</label>
-                <input type="date" id="daily-date" />
-              </div>
-              <div class="col-2">
-                <label class="field-label">Jam Rekap</label>
-                <input type="time" id="daily-time" />
-              </div>
-              <div class="col-5">
-                <label class="field-label">Catatan Harian</label>
-                <input type="text" id="daily-general-note" placeholder="Fokus operasional hari ini..." />
-              </div>
-              <div class="col-2 write-only" style="display:flex;align-items:flex-end;">
-                <button type="button" id="btn-save-daily-header" class="btn btn-outline" style="width:100%;">Simpan</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Carryover Queue -->
-          <div id="carryover-container" class="carryover-box hidden">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-              <strong style="font-size:13px;">Antrean Rencana Terjadwal (Carryover)</strong>
-            </div>
-            <div id="carryover-list"></div>
-          </div>
-
           <!-- Form Input Pekerjaan + Cashflow (Member Only) -->
-          <div class="card write-only" id="work-log-form-card">
+          <div class="card write-only" id="work-log-form-card" tabindex="-1" aria-labelledby="log-form-heading">
             <div class="card-header">
-              <h2 class="card-title" id="log-form-heading">Input Pekerjaan & Cashflow</h2>
+              <div>
+                <h2 class="card-title" id="log-form-heading">Catat Pekerjaan</h2>
+                <p id="log-form-date" class="log-form-date"></p>
+              </div>
               <button type="button" id="btn-cancel-edit-log" class="btn btn-sm btn-outline hidden">Batal Edit</button>
             </div>
 
@@ -364,11 +327,11 @@
 
               <div class="form-grid">
                 <div class="col-9">
-                  <label class="field-label">Parent Pekerjaan</label>
+                  <label class="field-label" for="log-parent-select">Proyek atau Rutinitas</label>
                   <select id="log-parent-select" required></select>
                 </div>
                 <div class="col-3">
-                  <label class="field-label">Jam</label>
+                  <label class="field-label" for="log-time">Jam</label>
                   <input type="time" id="log-time" required />
                 </div>
 
@@ -405,8 +368,31 @@
                   </div>
                 </div>
 
-                <!-- Project Progress Bar -->
-                <div id="log-progress-panel" class="col-12 hidden">
+                <div class="col-12">
+                  <label class="field-label" for="log-description">Apa yang dikerjakan?</label>
+                  <textarea id="log-description" placeholder="Tulis pekerjaan atau hasilnya…" rows="3" required></textarea>
+                </div>
+
+                @if (config('services.opshub_ai.enabled') && filled(config('services.opshub_ai.key')))
+                  <details id="log-ai-option" class="col-12 log-option">
+                    <summary>Bantu isi dari catatan</summary>
+                    <div class="log-option-body">
+                      <p class="log-form-date">OpenAI menerima catatan di atas dan pilihan proyek dari akun ini saat kamu meminta saran.</p>
+                      <button type="button" id="btn-suggest-log" class="btn btn-outline">Buat saran AI</button>
+                      <p id="log-ai-status" class="log-save-status" role="status"></p>
+                      <div id="log-ai-result" class="hidden">
+                        <p id="log-ai-project"></p>
+                        <p id="log-ai-description"></p>
+                        <p id="log-ai-output"></p>
+                        <p id="log-ai-follow-up"></p>
+                        <button type="button" id="btn-apply-log-suggestion" class="btn btn-outline">Pakai saran di form</button>
+                      </div>
+                    </div>
+                  </details>
+                @endif
+
+                <details id="log-progress-panel" class="col-12 log-option hidden">
+                  <summary><span>Perbarui progres</span><span id="log-progress-summary" class="option-value"></span></summary>
                   <div class="prog-box">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
                       <div>
@@ -440,32 +426,26 @@
                       </label>
                     </div>
                   </div>
-                </div>
+                </details>
 
-                <div id="log-routine-notice" class="col-12 hidden">
-                  <div class="subform-panel" style="font-size:12px;color:var(--text-muted);">
-                    <strong>Mode Rutinitas:</strong> Dilacak berdasarkan frekuensi eksekusi.
+                <details id="log-extra-option" class="col-12 log-option">
+                  <summary>Ringkasan hasil dan tautan</summary>
+                  <div class="form-grid log-option-body">
+                    <div class="col-6">
+                      <label class="field-label" for="log-output">Ringkasan hasil</label>
+                      <input type="text" id="log-output" placeholder="Ringkasan hasil (opsional)" />
+                    </div>
+
+                    <div class="col-6">
+                      <label class="field-label" for="log-external-link">Tautan</label>
+                      <input type="text" id="log-external-link" placeholder="https://... (opsional)" />
+                    </div>
                   </div>
-                </div>
+                </details>
 
-                <div class="col-12">
-                  <label class="field-label">Deskripsi Pekerjaan</label>
-                  <textarea id="log-description" placeholder="Rincian pekerjaan, temuan, atau hasil tindak lanjut..." required></textarea>
-                </div>
-
-                <div class="col-6">
-                  <label class="field-label">Output Konkret</label>
-                  <input type="text" id="log-output" placeholder="Ringkasan hasil (opsional)" />
-                </div>
-
-                <div class="col-6">
-                  <label class="field-label">Tautan Eksternal</label>
-                  <input type="text" id="log-external-link" placeholder="https://... (opsional)" />
-                </div>
-
-                <!-- Work Evidence -->
-                <div class="col-12">
-                  <div class="doc-subbox">
+                <details id="log-evidence-option" class="col-12 log-option">
+                  <summary>Tambah bukti</summary>
+                  <div class="doc-subbox log-option-body">
                     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
                       <strong style="font-size:12.5px;">Dokumentasi Bukti Kerja (Ctrl+V Screenshot / File)</strong>
                       <div>
@@ -476,24 +456,57 @@
                     <div id="log-doc-status" style="font-size:11.5px;color:var(--text-muted);margin-top:4px;font-weight:600;"></div>
                     <div id="log-doc-cards" class="doc-cards-grid"></div>
                   </div>
-                </div>
+                </details>
 
-                <!-- Inline Cashflow -->
-                <div class="col-12">
-                  <div class="cash-subbox">
+                <details id="log-cash-option" class="col-12 log-option">
+                  <summary>Catat biaya atau kas</summary>
+                  <div class="cash-subbox log-option-body">
                     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
                       <strong style="font-size:12.5px;">Biaya / Kas Terkait Pekerjaan</strong>
                       <button type="button" id="btn-add-cash-row" class="btn btn-sm btn-outline">+ Tambah Baris Kas</button>
                     </div>
                     <div id="log-cash-rows"></div>
                   </div>
-                </div>
+                </details>
 
-                <div class="col-12" style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
-                  <button type="submit" class="btn btn-primary" id="btn-submit-work-log">Simpan Log Pekerjaan</button>
+                <div class="col-12 log-submit-bar">
+                  <p id="log-save-status" class="log-save-status" role="status"></p>
+                  <button type="submit" class="btn btn-primary" id="btn-submit-work-log">Simpan Pekerjaan</button>
                 </div>
               </div>
             </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Identitas Tanggal Laporan</h2>
+            </div>
+
+            <div class="form-grid">
+              <div class="col-3">
+                <label class="field-label">Tanggal</label>
+                <input type="date" id="daily-date" />
+              </div>
+              <div class="col-2">
+                <label class="field-label">Jam Rekap</label>
+                <input type="time" id="daily-time" />
+              </div>
+              <div class="col-5">
+                <label class="field-label">Catatan Harian</label>
+                <input type="text" id="daily-general-note" placeholder="Fokus operasional hari ini..." />
+              </div>
+              <div class="col-2 write-only" style="display:flex;align-items:flex-end;">
+                <button type="button" id="btn-save-daily-header" class="btn btn-outline" style="width:100%;">Simpan</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Carryover Queue -->
+          <div id="carryover-container" class="carryover-box hidden">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <strong style="font-size:13px;">Antrean Rencana Terjadwal (Carryover)</strong>
+            </div>
+            <div id="carryover-list"></div>
           </div>
 
           <!-- Recorded Logs -->
@@ -512,7 +525,7 @@
 
             <form id="plan-form" class="form-grid write-only" style="margin-bottom:14px;">
               <div class="col-4">
-                <label class="field-label">Parent Pekerjaan</label>
+                <label class="field-label" for="plan-parent-select">Proyek atau Rutinitas</label>
                 <select id="plan-parent-select" required></select>
               </div>
               <div class="col-2">
@@ -541,7 +554,7 @@
               <div class="page-kicker">01 / WORKSPACE</div>
               <h1 class="page-title">Report Archive</h1>
             </div>
-            <button type="button" id="btn-print-report" class="btn btn-primary">Cetak / Simpan PDF</button>
+            <button type="button" id="btn-print-report" class="btn btn-primary" disabled>Cetak / Simpan PDF</button>
           </div>
 
           <div class="card no-print">
@@ -586,6 +599,8 @@
             </div>
           </div>
 
+          <p id="report-status" class="log-save-status no-print" role="status"></p>
+          <button type="button" id="btn-print-missing-attachments" class="btn btn-outline no-print hidden">Tetap cetak</button>
           <div id="report-output-area"></div>
         </section>
 
@@ -613,13 +628,13 @@
               <h2 class="card-title">Buku Besar Pengeluaran, Reimburse & Bon</h2>
             </div>
 
-            <div class="form-grid" style="margin-bottom:14px;">
+            <form id="cash-filter-form" class="form-grid" style="margin-bottom:14px;">
               <div class="col-6">
-                <label class="field-label">Filter Entitas</label>
+                <label class="field-label" for="cash-filter-entity">Entitas</label>
                 <select id="cash-filter-entity"></select>
               </div>
               <div class="col-6">
-                <label class="field-label">Filter Status / Jenis</label>
+                <label class="field-label" for="cash-filter-status">Status atau jenis</label>
                 <select id="cash-filter-status">
                   <option value="ALL">Semua Transaksi Kas</option>
                   <option value="OUTSTANDING">Reimburse Belum Lunas</option>
@@ -631,7 +646,26 @@
                   <option value="NON_REIMBURSE">Non-Reimburse</option>
                 </select>
               </div>
-            </div>
+              <div class="col-6">
+                <label class="field-label" for="cash-search">Cari transaksi</label>
+                <input type="text" id="cash-search" maxlength="100" placeholder="Keterangan atau nama proyek" />
+              </div>
+              <div class="col-3">
+                <label class="field-label" for="cash-date-from">Dari tanggal</label>
+                <input type="date" id="cash-date-from" />
+              </div>
+              <div class="col-3">
+                <label class="field-label" for="cash-date-to">Sampai tanggal</label>
+                <input type="date" id="cash-date-to" />
+              </div>
+              <div class="col-12 filter-actions">
+                <button type="submit" class="btn btn-primary">Terapkan Filter</button>
+                <button type="button" class="btn btn-outline" id="btn-cash-this-month">Bulan ini</button>
+                <button type="button" class="btn btn-outline" id="btn-cash-unpaid">Belum cair</button>
+                <button type="reset" class="btn btn-outline">Reset</button>
+              </div>
+            </form>
+            <p id="cash-ledger-status" class="log-save-status" role="status"></p>
 
             <div id="cash-ledger-table"></div>
           </div>
@@ -968,7 +1002,7 @@
       <h3 style="font-size:15.5px;font-weight:700;margin-bottom:14px;">Catat Transaksi Kas Mandiri</h3>
       <form id="standalone-cash-form">
         <div style="margin-bottom:10px;">
-          <label class="field-label">Parent Pekerjaan</label>
+          <label class="field-label" for="sc-parent">Proyek atau Rutinitas</label>
           <select id="sc-parent" required></select>
         </div>
         <div style="margin-bottom:10px;">
@@ -1014,8 +1048,21 @@
     </div>
   </div>
 
-  <div id="toast" class="toast hidden"></div>
+  <dialog id="project-picker" class="project-picker" aria-labelledby="project-picker-title">
+    <div class="project-picker-header">
+      <h2 id="project-picker-title">Pilih proyek atau rutinitas</h2>
+      <button type="button" id="project-picker-close" class="btn btn-outline" aria-label="Tutup pemilih proyek">Tutup</button>
+    </div>
+    <label class="field-label" for="project-picker-search">Cari proyek</label>
+    <input type="search" id="project-picker-search" placeholder="Nama proyek atau entitas" autocomplete="off" />
+    <div id="project-picker-results" class="project-picker-results"></div>
+    <div class="project-picker-footer" id="project-picker-footer">
+      <button type="button" class="btn btn-outline" id="project-picker-new">+ Buat proyek atau rutinitas</button>
+    </div>
+  </dialog>
 
-  <script src="./assets/app.js?v=3.2"></script>
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="./assets/app.js?v=3.3.0-rc"></script>
 </body>
 </html>
