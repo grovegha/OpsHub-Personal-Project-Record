@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class WorkParent extends Model
 {
     protected $fillable = [
+        'user_id',
         'entity_id',
         'title',
         'role_tag',
@@ -21,8 +22,14 @@ class WorkParent extends Model
     protected function casts(): array
     {
         return [
+            'user_id' => 'integer',
             'progress_pct' => 'integer',
         ];
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id');
     }
 
     public function entity(): BelongsTo

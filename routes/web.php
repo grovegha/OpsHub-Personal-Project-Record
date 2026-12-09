@@ -14,6 +14,11 @@ Route::prefix('opshub-api')->group(function () {
     Route::post('/auth/logout', [AuthController::class, 'logout']);
 
     Route::middleware('auth')->group(function () {
+        Route::post('/auth/profile', [AuthController::class, 'updateProfile']);
+        Route::post('/users/init-superadmin', [AuthController::class, 'initSuperadmin']);
+        Route::get('/users', [AuthController::class, 'listUsers']);
+        Route::post('/users/save', [AuthController::class, 'saveUser']);
+
         Route::get('/bootstrap', [OpsHubController::class, 'bootstrap']);
         Route::post('/entities/save', [OpsHubController::class, 'saveEntity']);
         Route::post('/entities/delete', [OpsHubController::class, 'deleteEntity']);

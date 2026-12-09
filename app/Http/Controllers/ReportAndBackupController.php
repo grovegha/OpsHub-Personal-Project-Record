@@ -6,11 +6,13 @@ use App\Models\CashTransaction;
 use App\Models\DailyReport;
 use App\Models\Entity;
 use App\Models\NextPlan;
+use App\Models\User;
 use App\Models\WorkLog;
 use App\Models\WorkParent;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -18,6 +20,36 @@ use Symfony\Component\HttpFoundation\Response;
 
 class ReportAndBackupController extends Controller
 {
+    /**
+     * @return array{0: array<int,int>, 1: bool, 2: int, 3: string}
+     */
+    private function resolveScope(Request $request): array
+    {
+        /** @var User $user */
+        $user = Auth::user();
+
+        if (!$user->isSuperadmin()) {
+            $uid = (int) $user->id;
+            return [[$uid], false, $uid, $user->name];
+        }
+
+        $targetId = (int) $request->query('target_user_id', 0);
+        if ($targetId > 0) {
+            $member = User::where('id', $targetId)->where('role', 'MEMBER')->first();
+            if ($member) {
+                return [[(int) $member->id], true, (int) $member->id, $member->name];
+            }
+        }
+
+        $memberIds = User::where('role', 'MEMBER')
+            ->orderBy('id')
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        return [!empty($memberIds) ? $memberIds : [-1], true, 0, 'Semua Anggota Divisi'];
+    }
+
     private function computeBounds(string $periodType, string $refDateStr): array
     {
         try {
@@ -63,27 +95,33 @@ class ReportAndBackupController extends Controller
 
     public function getPeriodReport(Request $request): JsonResponse
     {
+        [$userIds, $isSuperadmin, $selectedUserId, $ownerLabel] = $this->resolveScope($request);
+
         $periodType = (string) $request->query('period_type', 'monthly');
         $refDate = (string) $request->query('ref_date', Carbon::today()->toDateString());
         $entityId = (int) $request->query('entity_id', 0);
 
         [$startDate, $endDate, $periodTitle] = $this->computeBounds($periodType, $refDate);
 
-        $logsQuery = WorkLog::with('parent.entity')
+        $logsQuery = WorkLog::with(['parent.entity', 'user:id,username,name'])
+            ->whereIn('user_id', $userIds)
             ->whereBetween('report_date', [$startDate, $endDate])
             ->orderBy('report_date')
             ->orderBy('log_time');
 
-        $cashQuery = CashTransaction::with('parent.entity')
+        $cashQuery = CashTransaction::with(['parent.entity', 'user:id,username,name'])
+            ->whereIn('user_id', $userIds)
             ->whereBetween('tx_date', [$startDate, $endDate])
             ->orderBy('tx_date')
             ->orderBy('id');
 
-        $plansQuery = NextPlan::with('parent.entity')
+        $plansQuery = NextPlan::with(['parent.entity', 'user:id,username,name'])
+            ->whereIn('user_id', $userIds)
             ->whereBetween('target_date', [$startDate, $endDate])
             ->orderBy('target_date');
 
-        $fwdQuery = NextPlan::with('parent.entity')
+        $fwdQuery = NextPlan::with(['parent.entity', 'user:id,username,name'])
+            ->whereIn('user_id', $userIds)
             ->where('target_date', '>', $endDate)
             ->where('status', 'PENDING')
             ->orderBy('target_date');
@@ -117,6 +155,7 @@ class ReportAndBackupController extends Controller
 
             $rowArr = [
                 'id' => $cr->id,
+                'owner_name' => $cr->user?->name ?? 'Member',
                 'parent_id' => $cr->parent_id,
                 'tx_date' => $cr->tx_date->format('Y-m-d'),
                 'tx_type' => $cr->tx_type,
@@ -130,12 +169,12 @@ class ReportAndBackupController extends Controller
                 'is_pdf' => $cr->receipt_key ? str_ends_with(strtolower($cr->receipt_key), '.pdf') : false,
                 'notes' => $cr->notes,
                 'age_days' => max(0, (int) $cr->tx_date->diffInDays($today, false)),
-                'parent_title' => $cr->parent->title,
-                'role_tag' => $cr->parent->role_tag,
-                'entity_id' => $cr->parent->entity->id,
-                'entity_code' => $cr->parent->entity->code,
-                'entity_name' => $cr->parent->entity->name,
-                'entity_color' => $cr->parent->entity->color_hex,
+                'parent_title' => $cr->parent?->title ?? '-',
+                'role_tag' => $cr->parent?->role_tag ?? 'OPS',
+                'entity_id' => $cr->parent?->entity?->id ?? 0,
+                'entity_code' => $cr->parent?->entity?->code ?? '-',
+                'entity_name' => $cr->parent?->entity?->name ?? '-',
+                'entity_color' => $cr->parent?->entity?->color_hex ?? '#18181b',
             ];
 
             if ($refCode !== null) {
@@ -170,13 +209,17 @@ class ReportAndBackupController extends Controller
             $dStr = $lg->report_date->format('Y-m-d');
             $activeDates[$dStr] = true;
             $touchedParents[$lg->parent_id] = true;
-            $ent = $lg->parent->entity;
+            $ent = $lg->parent?->entity;
+            if (!$ent) {
+                continue;
+            }
             $eId = $ent->id;
             $pId = $lg->parent_id;
 
             if (!isset($grouped[$eId])) {
                 $grouped[$eId] = [
                     'entity_id' => $eId,
+                    'owner_name' => $lg->user?->name ?? 'Member',
                     'entity_code' => $ent->code,
                     'entity_name' => $ent->name,
                     'entity_color' => $ent->color_hex,
@@ -221,8 +264,9 @@ class ReportAndBackupController extends Controller
                 $logDocRefs[] = $dCode;
                 $workEvidenceGallery[] = [
                     'doc_ref' => $dCode,
+                    'owner_name' => $lg->user?->name ?? 'Member',
                     'report_date' => $dStr,
-                    'log_time' => substr($lg->log_time, 0, 5),
+                    'log_time' => substr((string) $lg->log_time, 0, 5),
                     'entity_code' => $ent->code,
                     'entity_name' => $ent->name,
                     'parent_title' => $lg->parent->title,
@@ -237,8 +281,9 @@ class ReportAndBackupController extends Controller
             $grouped[$eId]['log_count']++;
             $grouped[$eId]['parents'][$pId]['logs'][] = [
                 'id' => $lg->id,
+                'owner_name' => $lg->user?->name ?? 'Member',
                 'report_date' => $dStr,
-                'log_time' => substr($lg->log_time, 0, 5),
+                'log_time' => substr((string) $lg->log_time, 0, 5),
                 'work_description' => $lg->work_description,
                 'output_summary' => $lg->output_summary,
                 'progress_before' => $lg->progress_before,
@@ -251,11 +296,15 @@ class ReportAndBackupController extends Controller
         foreach ($formattedCash as $fc) {
             $eId = $fc['entity_id'];
             $pId = $fc['parent_id'];
+            if ($eId <= 0) {
+                continue;
+            }
             $touchedParents[$pId] = true;
 
             if (!isset($grouped[$eId])) {
                 $grouped[$eId] = [
                     'entity_id' => $eId,
+                    'owner_name' => $fc['owner_name'],
                     'entity_code' => $fc['entity_code'],
                     'entity_name' => $fc['entity_name'],
                     'entity_color' => $fc['entity_color'],
@@ -317,6 +366,9 @@ class ReportAndBackupController extends Controller
                 'start_date' => $startDate,
                 'end_date' => $endDate,
                 'entity_id' => $entityId,
+                'selected_user_id' => $selectedUserId,
+                'owner_label' => $ownerLabel,
+                'is_consolidated_division' => $isSuperadmin && $selectedUserId === 0,
                 'generated_at' => Carbon::now()->format('Y-m-d H:i:s'),
             ],
             'summary' => [
@@ -339,9 +391,10 @@ class ReportAndBackupController extends Controller
             'work_evidence_gallery' => $workEvidenceGallery,
             'receipt_gallery' => $receiptGallery,
             'forward_plans' => $forwardPlans->map(fn (NextPlan $fp) => [
+                'owner_name' => $fp->user?->name ?? 'Member',
                 'target_date' => $fp->target_date->format('Y-m-d'),
-                'entity_code' => $fp->parent->entity->code,
-                'parent_title' => $fp->parent->title,
+                'entity_code' => $fp->parent?->entity?->code ?? '-',
+                'parent_title' => $fp->parent?->title ?? '-',
                 'plan_text' => $fp->plan_text,
             ])->values(),
         ]);
@@ -349,6 +402,15 @@ class ReportAndBackupController extends Controller
 
     public function uploadReceipt(Request $request): JsonResponse
     {
+        /** @var User $user */
+        $user = Auth::user();
+        if ($user->isSuperadmin()) {
+            return response()->json([
+                'ok' => false,
+                'error' => 'Mode Superadmin bersifat Read-Only dan tidak dapat mengunggah berkas.',
+            ], 403);
+        }
+
         $request->validate([
             'file' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
         ]);
@@ -359,7 +421,7 @@ class ReportAndBackupController extends Controller
             $ext = 'jpg';
         }
 
-        $safeName = now()->format('Ymd_His') . '_' . Str::lower(Str::random(14)) . '.' . $ext;
+        $safeName = 'u' . $user->id . '_' . now()->format('Ymd_His') . '_' . Str::lower(Str::random(12)) . '.' . $ext;
         Storage::disk('local')->putFileAs('receipts', $file, $safeName);
 
         return response()->json([
@@ -374,6 +436,25 @@ class ReportAndBackupController extends Controller
         $clean = basename($filename);
         if (!preg_match('/^[a-zA-Z0-9_.-]+\.(jpg|png|webp|pdf)$/', $clean)) {
             abort(400, 'Invalid receipt identifier.');
+        }
+
+        /** @var User $viewer */
+        $viewer = Auth::user();
+        if (!$viewer->isSuperadmin()) {
+            $viewerId = (int) $viewer->id;
+            if (preg_match('/^u(\d+)_/', $clean, $m)) {
+                if ((int) $m[1] !== $viewerId) {
+                    abort(403, 'Akses berkas ditolak.');
+                }
+            } else {
+                $ownsCash = CashTransaction::where('user_id', $viewerId)->where('receipt_key', $clean)->exists();
+                $ownsDoc = !$ownsCash && WorkLog::where('user_id', $viewerId)
+                    ->where('attachments_json', 'like', '%' . $clean . '%')
+                    ->exists();
+                if (!$ownsCash && !$ownsDoc) {
+                    abort(403, 'Akses berkas ditolak.');
+                }
+            }
         }
 
         $disk = Storage::disk('local');
@@ -392,25 +473,31 @@ class ReportAndBackupController extends Controller
         ]);
     }
 
-    public function exportBackup(): Response
+    public function exportBackup(Request $request): Response
     {
+        [$userIds, $isSuperadmin, $selectedUserId, $ownerLabel] = $this->resolveScope($request);
+
         $dump = [
             'exported_at' => now()->toIso8601String(),
             'app' => 'OpsHub Laravel Edition',
-            'version' => '2.0.0',
+            'version' => '3.0.0',
+            'scope' => $isSuperadmin && $selectedUserId === 0 ? 'FULL_DIVISION' : 'SINGLE_USER',
+            'owner_label' => $ownerLabel,
             'data' => [
-                'entities' => Entity::orderBy('id')->get()->toArray(),
-                'work_parents' => WorkParent::orderBy('id')->get()->toArray(),
-                'daily_reports' => DailyReport::orderBy('id')->get()->map(fn ($r) => [
+                'entities' => Entity::whereIn('user_id', $userIds)->orderBy('id')->get()->toArray(),
+                'work_parents' => WorkParent::whereIn('user_id', $userIds)->orderBy('id')->get()->toArray(),
+                'daily_reports' => DailyReport::whereIn('user_id', $userIds)->orderBy('id')->get()->map(fn ($r) => [
                     'id' => $r->id,
+                    'user_id' => $r->user_id,
                     'report_date' => $r->report_date->format('Y-m-d'),
                     'report_time' => $r->report_time,
                     'general_note' => $r->general_note,
                     'created_at' => $r->created_at?->toDateTimeString(),
                     'updated_at' => $r->updated_at?->toDateTimeString(),
                 ])->toArray(),
-                'next_plans' => NextPlan::orderBy('id')->get()->map(fn ($p) => [
+                'next_plans' => NextPlan::whereIn('user_id', $userIds)->orderBy('id')->get()->map(fn ($p) => [
                     'id' => $p->id,
+                    'user_id' => $p->user_id,
                     'source_date' => $p->source_date->format('Y-m-d'),
                     'target_date' => $p->target_date->format('Y-m-d'),
                     'parent_id' => $p->parent_id,
@@ -420,8 +507,9 @@ class ReportAndBackupController extends Controller
                     'created_at' => $p->created_at?->toDateTimeString(),
                     'updated_at' => $p->updated_at?->toDateTimeString(),
                 ])->toArray(),
-                'work_logs' => WorkLog::orderBy('id')->get()->map(fn ($w) => [
+                'work_logs' => WorkLog::whereIn('user_id', $userIds)->orderBy('id')->get()->map(fn ($w) => [
                     'id' => $w->id,
+                    'user_id' => $w->user_id,
                     'daily_report_id' => $w->daily_report_id,
                     'report_date' => $w->report_date->format('Y-m-d'),
                     'log_time' => $w->log_time,
@@ -436,8 +524,9 @@ class ReportAndBackupController extends Controller
                     'created_at' => $w->created_at?->toDateTimeString(),
                     'updated_at' => $w->updated_at?->toDateTimeString(),
                 ])->toArray(),
-                'cash_transactions' => CashTransaction::orderBy('id')->get()->map(fn ($c) => [
+                'cash_transactions' => CashTransaction::whereIn('user_id', $userIds)->orderBy('id')->get()->map(fn ($c) => [
                     'id' => $c->id,
+                    'user_id' => $c->user_id,
                     'work_log_id' => $c->work_log_id,
                     'parent_id' => $c->parent_id,
                     'tx_date' => $c->tx_date->format('Y-m-d'),
@@ -454,7 +543,8 @@ class ReportAndBackupController extends Controller
             ],
         ];
 
-        $filename = 'opshub_backup_' . now()->format('Ymd_His') . '.json';
+        $slug = Str::slug($ownerLabel ?: 'opshub', '_');
+        $filename = 'opshub_backup_' . $slug . '_' . now()->format('Ymd_His') . '.json';
         $json = json_encode($dump, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
         return response($json, 200, [
@@ -465,8 +555,18 @@ class ReportAndBackupController extends Controller
 
     public function importBackup(Request $request): JsonResponse
     {
+        /** @var User $actor */
+        $actor = Auth::user();
+        if (!$actor->isSuperadmin()) {
+            return response()->json([
+                'ok' => false,
+                'error' => 'Fitur Restore Backup dikunci khusus untuk akun Superadmin demi melindungi data divisi.',
+            ], 403);
+        }
+
         $request->validate([
             'file' => ['required', 'file', 'max:10240'],
+            'target_user_id' => ['nullable', 'integer'],
         ]);
 
         $raw = file_get_contents($request->file('file')->getRealPath());
@@ -484,8 +584,163 @@ class ReportAndBackupController extends Controller
             }
         }
 
-        $counts = DB::transaction(function () use ($d) {
-            // Delete in strict child -> parent topological order
+        $targetUserId = (int) $request->input('target_user_id', 0);
+        $fallbackUserId = (int) (User::where('role', 'MEMBER')->orderBy('id')->value('id') ?? $actor->id);
+        $validMemberIds = User::where('role', 'MEMBER')->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        // Mode A: Restore into one specific member's silo safely with auto ID remapping
+        if ($targetUserId > 0) {
+            if (!in_array($targetUserId, $validMemberIds, true)) {
+                return response()->json(['ok' => false, 'error' => 'Target user anggota tidak valid.'], 422);
+            }
+
+            $counts = DB::transaction(function () use ($d, $targetUserId) {
+                DB::table('cash_transactions')->where('user_id', $targetUserId)->delete();
+                DB::table('work_logs')->where('user_id', $targetUserId)->delete();
+                DB::table('next_plans')->where('user_id', $targetUserId)->delete();
+                DB::table('daily_reports')->where('user_id', $targetUserId)->delete();
+                DB::table('work_parents')->where('user_id', $targetUserId)->delete();
+                DB::table('entities')->where('user_id', $targetUserId)->delete();
+
+                $now = now()->toDateTimeString();
+                $entMap = [];
+                $parentMap = [];
+                $reportMap = [];
+                $planMap = [];
+                $logMap = [];
+
+                foreach ($d['entities'] as $row) {
+                    $newId = DB::table('entities')->insertGetId([
+                        'user_id' => $targetUserId,
+                        'code' => (string) $row['code'],
+                        'name' => (string) $row['name'],
+                        'entity_type' => (string) ($row['entity_type'] ?? 'CORPORATE'),
+                        'color_hex' => (string) ($row['color_hex'] ?? '#18181b'),
+                        'is_active' => (bool) ($row['is_active'] ?? true),
+                        'created_at' => $row['created_at'] ?? $now,
+                        'updated_at' => $row['updated_at'] ?? $now,
+                    ]);
+                    $entMap[(int) $row['id']] = $newId;
+                }
+
+                foreach ($d['work_parents'] as $row) {
+                    $mappedEnt = $entMap[(int) $row['entity_id']] ?? reset($entMap);
+                    if (!$mappedEnt) {
+                        continue;
+                    }
+                    $newId = DB::table('work_parents')->insertGetId([
+                        'user_id' => $targetUserId,
+                        'entity_id' => $mappedEnt,
+                        'title' => (string) $row['title'],
+                        'role_tag' => (string) ($row['role_tag'] ?? 'OPS'),
+                        'tracking_mode' => (string) ($row['tracking_mode'] ?? 'PROJECT'),
+                        'progress_pct' => (int) ($row['progress_pct'] ?? 0),
+                        'description' => $row['description'] ?? null,
+                        'status' => (string) ($row['status'] ?? 'ACTIVE'),
+                        'created_at' => $row['created_at'] ?? $now,
+                        'updated_at' => $row['updated_at'] ?? $now,
+                    ]);
+                    $parentMap[(int) $row['id']] = $newId;
+                }
+
+                foreach ($d['daily_reports'] as $row) {
+                    $newId = DB::table('daily_reports')->insertGetId([
+                        'user_id' => $targetUserId,
+                        'report_date' => substr((string) $row['report_date'], 0, 10),
+                        'report_time' => (string) ($row['report_time'] ?? '17:00'),
+                        'general_note' => $row['general_note'] ?? null,
+                        'created_at' => $row['created_at'] ?? $now,
+                        'updated_at' => $row['updated_at'] ?? $now,
+                    ]);
+                    $reportMap[(int) $row['id']] = $newId;
+                }
+
+                foreach ($d['next_plans'] as $row) {
+                    $mappedParent = $parentMap[(int) $row['parent_id']] ?? null;
+                    if (!$mappedParent) {
+                        continue;
+                    }
+                    $newId = DB::table('next_plans')->insertGetId([
+                        'user_id' => $targetUserId,
+                        'source_date' => substr((string) $row['source_date'], 0, 10),
+                        'target_date' => substr((string) $row['target_date'], 0, 10),
+                        'parent_id' => $mappedParent,
+                        'plan_text' => (string) $row['plan_text'],
+                        'status' => (string) ($row['status'] ?? 'PENDING'),
+                        'completed_log_id' => null,
+                        'created_at' => $row['created_at'] ?? $now,
+                        'updated_at' => $row['updated_at'] ?? $now,
+                    ]);
+                    $planMap[(int) $row['id']] = $newId;
+                }
+
+                foreach ($d['work_logs'] as $row) {
+                    $mappedReport = $reportMap[(int) $row['daily_report_id']] ?? null;
+                    $mappedParent = $parentMap[(int) $row['parent_id']] ?? null;
+                    if (!$mappedReport || !$mappedParent) {
+                        continue;
+                    }
+                    $newId = DB::table('work_logs')->insertGetId([
+                        'user_id' => $targetUserId,
+                        'daily_report_id' => $mappedReport,
+                        'report_date' => substr((string) $row['report_date'], 0, 10),
+                        'log_time' => (string) ($row['log_time'] ?? '09:00'),
+                        'parent_id' => $mappedParent,
+                        'work_description' => (string) $row['work_description'],
+                        'output_summary' => $row['output_summary'] ?? null,
+                        'progress_before' => isset($row['progress_before']) && $row['progress_before'] !== null ? (int) $row['progress_before'] : null,
+                        'progress_after' => isset($row['progress_after']) && $row['progress_after'] !== null ? (int) $row['progress_after'] : null,
+                        'attachments_json' => isset($row['attachments_json'])
+                            ? (is_string($row['attachments_json']) ? $row['attachments_json'] : json_encode($row['attachments_json'], JSON_UNESCAPED_UNICODE))
+                            : null,
+                        'external_link' => $row['external_link'] ?? null,
+                        'from_plan_id' => !empty($row['from_plan_id']) ? ($planMap[(int) $row['from_plan_id']] ?? null) : null,
+                        'created_at' => $row['created_at'] ?? $now,
+                        'updated_at' => $row['updated_at'] ?? $now,
+                    ]);
+                    $logMap[(int) $row['id']] = $newId;
+                }
+
+                foreach ($d['cash_transactions'] as $row) {
+                    $mappedParent = $parentMap[(int) $row['parent_id']] ?? null;
+                    if (!$mappedParent) {
+                        continue;
+                    }
+                    DB::table('cash_transactions')->insert([
+                        'user_id' => $targetUserId,
+                        'work_log_id' => !empty($row['work_log_id']) ? ($logMap[(int) $row['work_log_id']] ?? null) : null,
+                        'parent_id' => $mappedParent,
+                        'tx_date' => substr((string) $row['tx_date'], 0, 10),
+                        'tx_type' => (string) ($row['tx_type'] ?? 'REIMBURSE'),
+                        'item_label' => (string) $row['item_label'],
+                        'amount_total' => (float) ($row['amount_total'] ?? 0),
+                        'amount_reimbursed' => (float) ($row['amount_reimbursed'] ?? 0),
+                        'reimbursed_date' => !empty($row['reimbursed_date']) ? substr((string) $row['reimbursed_date'], 0, 10) : null,
+                        'receipt_key' => $row['receipt_key'] ?? null,
+                        'notes' => $row['notes'] ?? null,
+                        'created_at' => $row['created_at'] ?? $now,
+                        'updated_at' => $row['updated_at'] ?? $now,
+                    ]);
+                }
+
+                return [
+                    'entities' => count($entMap),
+                    'parents' => count($parentMap),
+                    'logs' => count($logMap),
+                    'cash' => count($d['cash_transactions']),
+                ];
+            });
+
+            return response()->json(['ok' => true, 'restored' => $counts]);
+        }
+
+        // Mode B: Full Division Restore
+        $resolveUid = function (array $row) use ($validMemberIds, $fallbackUserId): int {
+            $uid = isset($row['user_id']) ? (int) $row['user_id'] : 0;
+            return in_array($uid, $validMemberIds, true) ? $uid : $fallbackUserId;
+        };
+
+        $counts = DB::transaction(function () use ($d, $resolveUid) {
             DB::table('cash_transactions')->delete();
             DB::table('work_logs')->delete();
             DB::table('next_plans')->delete();
@@ -498,10 +753,11 @@ class ReportAndBackupController extends Controller
             foreach ($d['entities'] as $row) {
                 DB::table('entities')->insert([
                     'id' => (int) $row['id'],
+                    'user_id' => $resolveUid($row),
                     'code' => (string) $row['code'],
                     'name' => (string) $row['name'],
                     'entity_type' => (string) ($row['entity_type'] ?? 'CORPORATE'),
-                    'color_hex' => (string) ($row['color_hex'] ?? '#2563eb'),
+                    'color_hex' => (string) ($row['color_hex'] ?? '#18181b'),
                     'is_active' => (bool) ($row['is_active'] ?? true),
                     'created_at' => $row['created_at'] ?? $now,
                     'updated_at' => $row['updated_at'] ?? $now,
@@ -511,6 +767,7 @@ class ReportAndBackupController extends Controller
             foreach ($d['work_parents'] as $row) {
                 DB::table('work_parents')->insert([
                     'id' => (int) $row['id'],
+                    'user_id' => $resolveUid($row),
                     'entity_id' => (int) $row['entity_id'],
                     'title' => (string) $row['title'],
                     'role_tag' => (string) ($row['role_tag'] ?? 'OPS'),
@@ -526,6 +783,7 @@ class ReportAndBackupController extends Controller
             foreach ($d['daily_reports'] as $row) {
                 DB::table('daily_reports')->insert([
                     'id' => (int) $row['id'],
+                    'user_id' => $resolveUid($row),
                     'report_date' => substr((string) $row['report_date'], 0, 10),
                     'report_time' => (string) ($row['report_time'] ?? '17:00'),
                     'general_note' => $row['general_note'] ?? null,
@@ -537,6 +795,7 @@ class ReportAndBackupController extends Controller
             foreach ($d['next_plans'] as $row) {
                 DB::table('next_plans')->insert([
                     'id' => (int) $row['id'],
+                    'user_id' => $resolveUid($row),
                     'source_date' => substr((string) $row['source_date'], 0, 10),
                     'target_date' => substr((string) $row['target_date'], 0, 10),
                     'parent_id' => (int) $row['parent_id'],
@@ -551,6 +810,7 @@ class ReportAndBackupController extends Controller
             foreach ($d['work_logs'] as $row) {
                 DB::table('work_logs')->insert([
                     'id' => (int) $row['id'],
+                    'user_id' => $resolveUid($row),
                     'daily_report_id' => (int) $row['daily_report_id'],
                     'report_date' => substr((string) $row['report_date'], 0, 10),
                     'log_time' => (string) ($row['log_time'] ?? '09:00'),
@@ -572,6 +832,7 @@ class ReportAndBackupController extends Controller
             foreach ($d['cash_transactions'] as $row) {
                 DB::table('cash_transactions')->insert([
                     'id' => (int) $row['id'],
+                    'user_id' => $resolveUid($row),
                     'work_log_id' => !empty($row['work_log_id']) ? (int) $row['work_log_id'] : null,
                     'parent_id' => (int) $row['parent_id'],
                     'tx_date' => substr((string) $row['tx_date'], 0, 10),
@@ -601,141 +862,32 @@ class ReportAndBackupController extends Controller
         ]);
     }
 
-    public function loadDemoData(): JsonResponse
+    public function clearAllData(Request $request): JsonResponse
     {
-        $today = Carbon::today();
-        $sToday = $today->toDateString();
-        $sYest = $today->copy()->subDay()->toDateString();
-        $sTwo = $today->copy()->subDays(2)->toDateString();
-        $sTom = $today->copy()->addDay()->toDateString();
-
-        $ents = Entity::orderBy('id')->get();
-        if ($ents->isEmpty()) {
-            return response()->json(['ok' => false, 'error' => 'Entitas belum tersedia.'], 400);
+        /** @var User $actor */
+        $actor = Auth::user();
+        if (!$actor->isSuperadmin()) {
+            return response()->json([
+                'ok' => false,
+                'error' => 'Reset transaksi hanya diizinkan melalui akun Superadmin.',
+            ], 403);
         }
 
-        DB::transaction(function () use ($ents, $sToday, $sYest, $sTwo, $sTom) {
-            $e1 = $ents[0]->id;
-            $e2 = ($ents[1] ?? $ents[0])->id;
-            $eAkd = ($ents[3] ?? $ents[0])->id;
+        $targetUserId = (int) $request->input('target_user_id', 0);
 
-            $p1 = WorkParent::create([
-                'entity_id' => $e1,
-                'title' => 'Audit Rekonsiliasi Kas & Gudang Q4',
-                'role_tag' => 'AUD',
-                'description' => 'Pemeriksaan rutin selisih stok dan mutasi kas operasional',
-                'status' => 'ACTIVE',
-            ]);
-            $p2 = WorkParent::create([
-                'entity_id' => $e2,
-                'title' => 'Migrasi & Hardening Sistem ERP Internal',
-                'role_tag' => 'SYS',
-                'description' => 'Pembaruan modul akses user dan backup terjadwal',
-                'status' => 'ACTIVE',
-            ]);
-            $p3 = WorkParent::create([
-                'entity_id' => $eAkd,
-                'title' => 'Praktikum & Riset Network Security Lab',
-                'role_tag' => 'SEC',
-                'description' => 'Pengujian IDS/IPS dan analisis paket jaringan',
-                'status' => 'ACTIVE',
-            ]);
+        DB::transaction(function () use ($targetUserId) {
+            $apply = function ($q) use ($targetUserId) {
+                if ($targetUserId > 0) {
+                    $q->where('user_id', $targetUserId);
+                }
+                return $q;
+            };
 
-            $drTwo = DailyReport::firstOrCreate(['report_date' => $sTwo], ['report_time' => '17:30', 'general_note' => 'Pembukaan audit stok dan penerimaan uang muka operasional.']);
-            $drYest = DailyReport::firstOrCreate(['report_date' => $sYest], ['report_time' => '18:00', 'general_note' => 'Eksekusi lapangan dan konfigurasi firewall lab.']);
-            $drToday = DailyReport::firstOrCreate(['report_date' => $sToday], ['report_time' => '16:45', 'general_note' => 'Penutupan temuan selisih dan klaim sebagian biaya lapangan.']);
-
-            $wl1 = WorkLog::create([
-                'daily_report_id' => $drTwo->id,
-                'report_date' => $sTwo,
-                'log_time' => '09:30',
-                'parent_id' => $p1->id,
-                'work_description' => 'Menerima uang muka operasional survei gudang cabang dan melakukan pengecekan fisik blok A.',
-                'output_summary' => 'BA Pemeriksaan Blok A selesai',
-            ]);
-            CashTransaction::create([
-                'work_log_id' => $wl1->id,
-                'parent_id' => $p1->id,
-                'tx_date' => $sTwo,
-                'tx_type' => 'ADVANCE_IN',
-                'item_label' => 'Drop Dana Operasional Audit Gudang',
-                'amount_total' => 1500000,
-                'notes' => 'Transfer dari Finance',
-            ]);
-            CashTransaction::create([
-                'work_log_id' => $wl1->id,
-                'parent_id' => $p1->id,
-                'tx_date' => $sTwo,
-                'tx_type' => 'ADVANCE_OUT',
-                'item_label' => 'Konsumsi tim opname & cetak form kertas kerja',
-                'amount_total' => 325000,
-                'notes' => 'Potong saldo uang muka',
-            ]);
-
-            $wl2 = WorkLog::create([
-                'daily_report_id' => $drYest->id,
-                'report_date' => $sYest,
-                'log_time' => '13:15',
-                'parent_id' => $p2->id,
-                'work_description' => 'Perpanjangan lisensi SSL wildcard darurat dan transport ke data center.',
-                'output_summary' => 'Server produksi kembali aktif',
-            ]);
-            CashTransaction::create([
-                'work_log_id' => $wl2->id,
-                'parent_id' => $p2->id,
-                'tx_date' => $sYest,
-                'tx_type' => 'REIMBURSE',
-                'item_label' => 'Talangan perpanjangan lisensi & IP statis',
-                'amount_total' => 850000,
-                'amount_reimbursed' => 500000,
-                'reimbursed_date' => $sToday,
-                'notes' => 'Baru ditransfer DP 500rb oleh bagian keuangan',
-            ]);
-            CashTransaction::create([
-                'work_log_id' => $wl2->id,
-                'parent_id' => $p2->id,
-                'tx_date' => $sYest,
-                'tx_type' => 'REIMBURSE',
-                'item_label' => 'Transport & parkir kunjungan lokasi server',
-                'amount_total' => 145000,
-                'amount_reimbursed' => 0,
-                'notes' => 'Menunggu rekap klaim mingguan',
-            ]);
-
-            $wl3 = WorkLog::create([
-                'daily_report_id' => $drToday->id,
-                'report_date' => $sToday,
-                'log_time' => '15:00',
-                'parent_id' => $p3->id,
-                'work_description' => 'Menyusun aturan deteksi anomali Suricata dan dokumentasi laporan praktikum.',
-                'output_summary' => 'Rule set tervalidasi 100%',
-            ]);
-            CashTransaction::create([
-                'work_log_id' => $wl3->id,
-                'parent_id' => $p3->id,
-                'tx_date' => $sToday,
-                'tx_type' => 'NON_REIMBURSE',
-                'item_label' => 'Sewa VPS cloud lab pengujian 1 bulan',
-                'amount_total' => 95000,
-                'notes' => 'Biaya riset pribadi',
-            ]);
-
-            NextPlan::create(['source_date' => $sYest, 'target_date' => $sToday, 'parent_id' => $p1->id, 'plan_text' => 'Finalisasi berita acara rekonsiliasi kas kecil dengan kasir utama', 'status' => 'PENDING']);
-            NextPlan::create(['source_date' => $sToday, 'target_date' => $sTom, 'parent_id' => $p2->id, 'plan_text' => 'Uji restore database backup di server staging sebelum rilis akhir pekan', 'status' => 'PENDING']);
-            NextPlan::create(['source_date' => $sToday, 'target_date' => $sTom, 'parent_id' => $p1->id, 'plan_text' => 'Tagih sisa pelunasan reimburse lisensi Rp 350.000 ke Finance', 'status' => 'PENDING']);
-        });
-
-        return response()->json(['ok' => true]);
-    }
-
-    public function clearAllData(): JsonResponse
-    {
-        DB::transaction(function () {
-            DB::table('cash_transactions')->delete();
-            DB::table('work_logs')->delete();
-            DB::table('next_plans')->delete();
-            DB::table('daily_reports')->delete();
-            DB::table('work_parents')->delete();
+            $apply(DB::table('cash_transactions'))->delete();
+            $apply(DB::table('work_logs'))->delete();
+            $apply(DB::table('next_plans'))->delete();
+            $apply(DB::table('daily_reports'))->delete();
+            $apply(DB::table('work_parents'))->delete();
         });
 
         return response()->json(['ok' => true]);

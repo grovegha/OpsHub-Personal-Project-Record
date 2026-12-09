@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class WorkLog extends Model
 {
     protected $fillable = [
+        'user_id',
         'daily_report_id',
         'report_date',
         'log_time',
@@ -25,11 +26,17 @@ class WorkLog extends Model
     protected function casts(): array
     {
         return [
+            'user_id' => 'integer',
             'report_date' => 'date:Y-m-d',
             'progress_before' => 'integer',
             'progress_after' => 'integer',
             'attachments_json' => 'array',
         ];
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id');
     }
 
     public function dailyReport(): BelongsTo

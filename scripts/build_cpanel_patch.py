@@ -18,13 +18,13 @@ RELEASES = ROOT / "releases"
 
 
 def get_git_changed_files() -> list[str]:
-    out = subprocess.check_output(["git", "status", "--porcelain"], cwd=str(ROOT), text=True)
+    out = subprocess.check_output(["git", "status", "--porcelain", "-uall"], cwd=str(ROOT), text=True)
     files = []
     for line in out.splitlines():
         if not line.strip():
             continue
         rel = line[3:].strip().strip('"').replace("\\", "/")
-        if (ROOT / rel).is_file() and not rel.startswith((".runtime/", "releases/")):
+        if (ROOT / rel).is_file() and not rel.startswith((".runtime/", "releases/", "storage/")):
             files.append(rel)
     return files
 

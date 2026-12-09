@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class CashTransaction extends Model
 {
     protected $fillable = [
+        'user_id',
         'work_log_id',
         'parent_id',
         'tx_date',
@@ -23,11 +24,17 @@ class CashTransaction extends Model
     protected function casts(): array
     {
         return [
+            'user_id' => 'integer',
             'tx_date' => 'date:Y-m-d',
             'reimbursed_date' => 'date:Y-m-d',
             'amount_total' => 'float',
             'amount_reimbursed' => 'float',
         ];
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id');
     }
 
     public function workLog(): BelongsTo
@@ -45,7 +52,7 @@ class CashTransaction extends Model
         if ($this->tx_type !== 'REIMBURSE') {
             return 0.0;
         }
-        return max(0.0, (float)$this->amount_total - (float)$this->amount_reimbursed);
+        return max(0.0, (float) $this->amount_total - (float) $this->amount_reimbursed);
     }
 
     public function getReimburseStatusAttribute(): string
@@ -53,8 +60,8 @@ class CashTransaction extends Model
         if ($this->tx_type !== 'REIMBURSE') {
             return $this->tx_type;
         }
-        $total = (float)$this->amount_total;
-        $paid = (float)$this->amount_reimbursed;
+        $total = (float) $this->amount_total;
+        $paid = (float) $this->amount_reimbursed;
         if ($paid <= 0.001) {
             return 'UNPAID';
         }

@@ -1,8 +1,8 @@
-const CACHE_NAME = 'opshub-laravel-v2.3';
+const CACHE_NAME = 'opshub-laravel-v3.2';
 const SHELL_ASSETS = [
   './manifest.json',
-  './assets/styles.css?v=2.3',
-  './assets/app.js?v=2.3',
+  './assets/styles.css?v=3.2',
+  './assets/app.js?v=3.2',
   './assets/icon.svg'
 ];
 
@@ -24,7 +24,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (url.pathname.includes('/opshub-api/') || event.request.method !== 'GET') {
+  if (event.request.method !== 'GET' || url.pathname.includes('/opshub-api/')) {
     return;
   }
   event.respondWith(
