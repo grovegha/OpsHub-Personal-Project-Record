@@ -1,7 +1,7 @@
 # OpsHub — Personal Project Record
 
 <p align="left">
-  <img src="https://img.shields.io/badge/version-v2.3.0-0f172a?style=flat-square" alt="Version v2.3.0" />
+  <img src="https://img.shields.io/badge/version-v3.6.0-0f172a?style=flat-square" alt="Version v3.6.0" />
   <img src="https://img.shields.io/badge/Laravel-13.x-FF2D20?style=flat-square&logo=laravel&logoColor=white" alt="Laravel 13" />
   <img src="https://img.shields.io/badge/PHP-8.3%2B-777BB4?style=flat-square&logo=php&logoColor=white" alt="PHP 8.3+" />
   <img src="https://img.shields.io/badge/PWA-Vanilla_JS_SPA-0284c7?style=flat-square" alt="PWA SPA" />

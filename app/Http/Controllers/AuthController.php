@@ -7,6 +7,7 @@ use App\Models\Entity;
 use App\Models\User;
 use App\Models\WorkLog;
 use App\Models\WorkParent;
+use App\Services\OpsHubAiClient;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -68,6 +69,9 @@ class AuthController extends Controller
             'can_claim_superadmin' => $canClaimSuperadmin,
             'csrf_token' => csrf_token(),
             'mode' => 'LARAVEL_' . strtoupper((string) config('database.default')),
+            'app_version' => (string) config('app.version', '3.6.0'),
+            'ai_enabled' => OpsHubAiClient::isConfigured(),
+            'ai_provider' => OpsHubAiClient::provider(),
         ]);
     }
 
@@ -120,40 +124,45 @@ class AuthController extends Controller
 
     public function login(Request $request): JsonResponse
     {
-        $throttleKey = 'opshub-login:' . $request->ip();
-
-        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
-            $seconds = RateLimiter::availableIn($throttleKey);
-            return response()->json([
-                'ok' => false,
-                'error' => "Terlalu banyak percobaan gagal. Coba lagi dalam {$seconds} detik.",
-            ], 429);
-        }
-
         $credentials = $request->validate([
             'username' => ['required', 'string'],
             'password' => ['required', 'string'],
         ]);
 
         $username = strtolower(trim($credentials['username']));
-        $candidate = User::where('username', $username)->first();
+        $userIpKey = 'opshub-login:' . sha1($username . '|' . $request->ip());
+        $ipKey = 'opshub-login-ip:' . $request->ip();
 
-        if ($candidate !== null && !$candidate->is_active) {
+        if (RateLimiter::tooManyAttempts($userIpKey, 5) || RateLimiter::tooManyAttempts($ipKey, 25)) {
+            $seconds = max(RateLimiter::availableIn($userIpKey), RateLimiter::availableIn($ipKey));
             return response()->json([
                 'ok' => false,
-                'error' => 'Akun ini sedang dinonaktifkan oleh Superadmin.',
-            ], 403);
+                'error' => "Terlalu banyak percobaan gagal. Coba lagi dalam {$seconds} detik.",
+            ], 429);
         }
 
-        if (!Auth::attempt(['username' => $username, 'password' => $credentials['password']], true)) {
-            RateLimiter::hit($throttleKey, 900);
+        $candidate = User::where('username', $username)->first();
+
+        if ($candidate === null || !Hash::check($credentials['password'], $candidate->password)) {
+            RateLimiter::hit($userIpKey, 900);
+            RateLimiter::hit($ipKey, 900);
             return response()->json([
                 'ok' => false,
                 'error' => 'Username atau password tidak valid.',
             ], 401);
         }
 
-        RateLimiter::clear($throttleKey);
+        if (!$candidate->is_active) {
+            RateLimiter::hit($userIpKey, 900);
+            RateLimiter::hit($ipKey, 900);
+            return response()->json([
+                'ok' => false,
+                'error' => 'Akun ini sedang dinonaktifkan oleh Superadmin.',
+            ], 403);
+        }
+
+        Auth::login($candidate, true);
+        RateLimiter::clear($userIpKey);
         $request->session()->regenerate();
         /** @var User $user */
         $user = Auth::user();

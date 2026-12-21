@@ -30,8 +30,10 @@ return [
 
     'opshub_ai' => [
         'enabled' => env('OPSHUB_AI_ENABLED', false),
-        'key' => env('OPENAI_API_KEY'),
+        'provider' => env('OPSHUB_AI_PROVIDER', 'openai'),
+        'key' => env('OPSHUB_AI_KEY') ?: env('OPENAI_API_KEY') ?: env('GEMINI_API_KEY'),
         'model' => env('OPSHUB_AI_MODEL', 'gpt-4.1-mini'),
+        'base_url' => env('OPSHUB_AI_BASE_URL'),
     ],
 
     'slack' => [

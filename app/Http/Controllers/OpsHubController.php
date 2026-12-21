@@ -103,16 +103,19 @@ class OpsHubController extends Controller
             ->orderByDesc('id')
             ->get();
 
-        $cashAgg = CashTransaction::whereIn('user_id', $userIds)
+        $cashAggRows = CashTransaction::whereIn('user_id', $userIds)
             ->selectRaw("
                 parent_id,
-                SUM(CASE WHEN tx_type = 'ADVANCE_IN' THEN amount_total ELSE 0 END) as advance_in,
-                SUM(CASE WHEN tx_type = 'ADVANCE_OUT' THEN amount_total ELSE 0 END) as advance_out,
-                SUM(CASE WHEN tx_type = 'REIMBURSE' AND amount_total > amount_reimbursed THEN (amount_total - amount_reimbursed) ELSE 0 END) as unpaid_reimburse
+                COALESCE(SUM(CASE WHEN tx_type = 'ADVANCE_IN' THEN amount_total ELSE 0 END), 0) as advance_in,
+                COALESCE(SUM(CASE WHEN tx_type = 'ADVANCE_OUT' THEN amount_total ELSE 0 END), 0) as advance_out,
+                COALESCE(SUM(CASE WHEN tx_type = 'REIMBURSE' AND amount_reimbursed + 0.001 < amount_total THEN (amount_total - amount_reimbursed) ELSE 0 END), 0) as unpaid_reimburse,
+                COALESCE(SUM(CASE WHEN tx_type = 'REIMBURSE' AND amount_reimbursed + 0.001 < amount_total THEN 1 ELSE 0 END), 0) as unpaid_count,
+                COALESCE(SUM(CASE WHEN tx_type = 'REIMBURSE' THEN amount_reimbursed ELSE 0 END), 0) as reimb_paid,
+                COALESCE(SUM(CASE WHEN tx_type = 'NON_REIMBURSE' THEN amount_total ELSE 0 END), 0) as non_reimburse
             ")
             ->groupBy('parent_id')
-            ->get()
-            ->keyBy('parent_id');
+            ->get();
+        $cashAgg = $cashAggRows->keyBy('parent_id');
 
         $formattedParents = $parents->map(function (WorkParent $p) use ($cashAgg) {
             $agg = $cashAgg->get($p->id);
@@ -143,17 +146,21 @@ class OpsHubController extends Controller
             ];
         })->values();
 
-        $unpaidQuery = CashTransaction::whereIn('user_id', $userIds)
-            ->where('tx_type', 'REIMBURSE')
-            ->whereColumn('amount_total', '>', 'amount_reimbursed');
+        $unpaidTotal = 0.0;
+        $unpaidCount = 0;
+        $advInTotal = 0.0;
+        $advOutTotal = 0.0;
+        $reimbPaidTotal = 0.0;
+        $nonReimbTotal = 0.0;
 
-        $unpaidTotal = (float) (clone $unpaidQuery)->selectRaw('COALESCE(SUM(amount_total - amount_reimbursed), 0) as s')->value('s');
-        $unpaidCount = (int) (clone $unpaidQuery)->count();
-
-        $advInTotal = (float) CashTransaction::whereIn('user_id', $userIds)->where('tx_type', 'ADVANCE_IN')->sum('amount_total');
-        $advOutTotal = (float) CashTransaction::whereIn('user_id', $userIds)->where('tx_type', 'ADVANCE_OUT')->sum('amount_total');
-        $reimbPaidTotal = (float) CashTransaction::whereIn('user_id', $userIds)->where('tx_type', 'REIMBURSE')->sum('amount_reimbursed');
-        $nonReimbTotal = (float) CashTransaction::whereIn('user_id', $userIds)->where('tx_type', 'NON_REIMBURSE')->sum('amount_total');
+        foreach ($cashAggRows as $row) {
+            $unpaidTotal += (float) ($row->unpaid_reimburse ?? 0);
+            $unpaidCount += (int) ($row->unpaid_count ?? 0);
+            $advInTotal += (float) ($row->advance_in ?? 0);
+            $advOutTotal += (float) ($row->advance_out ?? 0);
+            $reimbPaidTotal += (float) ($row->reimb_paid ?? 0);
+            $nonReimbTotal += (float) ($row->non_reimburse ?? 0);
+        }
 
         $todayLogsCount = WorkLog::whereIn('user_id', $userIds)->whereDate('report_date', $today)->count();
         $monthLogsCount = WorkLog::whereIn('user_id', $userIds)->whereBetween('report_date', [$monthStart, $monthEnd])->count();
@@ -294,8 +301,12 @@ class OpsHubController extends Controller
             })->values();
         }
 
-        $superadminExists = User::where('role', 'SUPERADMIN')->exists();
-        $firstMemberId = User::where('role', 'MEMBER')->orderBy('id')->value('id');
+        $canClaimSuperadmin = false;
+        if (!$isSuperadmin) {
+            $superadminExists = User::where('role', 'SUPERADMIN')->exists();
+            $firstMemberId = $superadminExists ? null : User::where('role', 'MEMBER')->orderBy('id')->value('id');
+            $canClaimSuperadmin = !$superadminExists && (int) $actor->id === (int) $firstMemberId;
+        }
 
         return response()->json([
             'ok' => true,
@@ -303,7 +314,7 @@ class OpsHubController extends Controller
             'role' => $isSuperadmin ? 'SUPERADMIN' : 'MEMBER',
             'read_only' => $isSuperadmin,
             'selected_user_id' => $selectedUserId,
-            'can_claim_superadmin' => !$superadminExists && !$isSuperadmin && (int) $actor->id === (int) $firstMemberId,
+            'can_claim_superadmin' => $canClaimSuperadmin,
             'members' => $membersList,
             'entities' => $entities,
             'parents' => $formattedParents,
@@ -606,6 +617,90 @@ class OpsHubController extends Controller
         return response()->json(['ok' => true, 'id' => $report->id]);
     }
 
+    private function resolveProgressBeforeLog(
+        int $userId,
+        int $parentId,
+        string $date,
+        string $time,
+        WorkParent $parentModel,
+        ?int $excludeLogId = null,
+    ): int {
+        $newerQuery = WorkLog::where('user_id', $userId)
+            ->where('parent_id', $parentId)
+            ->whereNotNull('progress_after')
+            ->when($excludeLogId !== null, fn ($q) => $q->where('id', '!=', $excludeLogId))
+            ->where(function ($q) use ($date, $time) {
+                $q->whereDate('report_date', '>', $date)
+                    ->orWhere(function ($sameDay) use ($date, $time) {
+                        $sameDay->whereDate('report_date', $date)->where('log_time', '>', $time);
+                    });
+            });
+
+        if (!$newerQuery->exists()) {
+            return (int) ($parentModel->progress_pct ?? 0);
+        }
+
+        $priorLog = WorkLog::where('user_id', $userId)
+            ->where('parent_id', $parentId)
+            ->whereNotNull('progress_after')
+            ->when($excludeLogId !== null, fn ($q) => $q->where('id', '!=', $excludeLogId))
+            ->where(function ($q) use ($date, $time) {
+                $q->whereDate('report_date', '<', $date)
+                    ->orWhere(function ($sameDay) use ($date, $time) {
+                        $sameDay->whereDate('report_date', $date)->where('log_time', '<=', $time);
+                    });
+            })
+            ->orderByRaw('SUBSTR(report_date, 1, 10) DESC')
+            ->orderByDesc('log_time')
+            ->orderByDesc('id')
+            ->first();
+
+        return $priorLog !== null ? (int) $priorLog->progress_after : 0;
+    }
+
+    private function syncParentProgressFromLogs(
+        WorkParent $parent,
+        ?int $changedLogId = null,
+        bool $autoComplete = true,
+        ?int $fallbackProgress = null,
+    ): void {
+        if ($parent->tracking_mode === 'ROUTINE') {
+            $parent->update(['updated_at' => now()]);
+            return;
+        }
+
+        $latestLog = WorkLog::where('user_id', $parent->user_id)
+            ->where('parent_id', $parent->id)
+            ->whereNotNull('progress_after')
+            ->orderByRaw('SUBSTR(report_date, 1, 10) DESC')
+            ->orderByDesc('log_time')
+            ->orderByDesc('id')
+            ->first();
+
+        if ($latestLog !== null) {
+            $targetPct = min(100, max(0, (int) $latestLog->progress_after));
+        } elseif ($fallbackProgress !== null) {
+            $targetPct = min(100, max(0, $fallbackProgress));
+        } else {
+            $parent->update(['updated_at' => now()]);
+            return;
+        }
+
+        $updates = [
+            'progress_pct' => $targetPct,
+            'updated_at' => now(),
+        ];
+
+        $isChangedLogLatest = $latestLog !== null && $changedLogId !== null && (int) $latestLog->id === $changedLogId;
+        if ($targetPct >= 100 && $isChangedLogLatest && $autoComplete) {
+            $updates['status'] = 'COMPLETED';
+        } elseif ($targetPct < 100 && $parent->status === 'COMPLETED') {
+            $updates['status'] = 'ACTIVE';
+        }
+
+        $parent->update($updates);
+    }
+
     public function saveWorkLog(Request $request): JsonResponse
     {
         $userId = $this->requireMemberUserId();
@@ -615,7 +710,10 @@ class OpsHubController extends Controller
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
             $date = Carbon::today()->toDateString();
         }
-        $time = (string) $request->input('log_time', Carbon::now()->format('H:i'));
+        $time = substr(trim((string) $request->input('log_time', Carbon::now()->format('H:i'))), 0, 5);
+        if (!preg_match('/^\d{2}:\d{2}$/', $time)) {
+            $time = Carbon::now()->format('H:i');
+        }
         $desc = trim((string) $request->input('work_description', ''));
         $output = trim((string) $request->input('output_summary', ''));
         $extLink = trim((string) $request->input('external_link', ''));
@@ -630,9 +728,12 @@ class OpsHubController extends Controller
             if (!is_array($att) || empty($att['file_key'])) {
                 continue;
             }
-            $fKey = basename((string) $att['file_key']);
-            if (!preg_match('/^[a-zA-Z0-9_.-]+\.(jpg|png|webp|pdf)$/i', $fKey)) {
-                continue;
+            $fKey = ReportAndBackupController::sanitizeReceiptKey((string) $att['file_key']);
+            if ($fKey === null || !ReportAndBackupController::userOwnsReceiptKey($userId, $fKey)) {
+                return response()->json([
+                    'ok' => false,
+                    'error' => 'Lampiran bukti tidak valid atau bukan milik akun Anda.',
+                ], 422);
             }
             $cleanAttachments[] = [
                 'file_key' => $fKey,
@@ -642,13 +743,64 @@ class OpsHubController extends Controller
         }
 
         $fromPlanId = $request->input('from_plan_id') ? (int) $request->input('from_plan_id') : null;
+        if ($fromPlanId !== null && !NextPlan::where('user_id', $userId)->whereKey($fromPlanId)->exists()) {
+            $fromPlanId = null;
+        }
         $parentId = (int) $request->input('parent_id', 0);
         $newParent = $request->input('new_parent');
         $reqProgressAfter = $request->has('progress_after') && $request->input('progress_after') !== null
             ? min(100, max(0, (int) $request->input('progress_after')))
             : null;
         $autoCompleteParent = (bool) $request->input('auto_complete_parent', true);
-        $cashEntries = is_array($request->input('cash_entries')) ? $request->input('cash_entries') : [];
+        $rawCashEntries = is_array($request->input('cash_entries')) ? $request->input('cash_entries') : [];
+        $cleanCashEntries = [];
+
+        foreach ($rawCashEntries as $ce) {
+            if (!is_array($ce)) {
+                continue;
+            }
+            $label = trim((string) ($ce['item_label'] ?? ''));
+            $amt = (float) ($ce['amount_total'] ?? 0);
+            $rawRKey = trim((string) ($ce['receipt_key'] ?? ''));
+            if ($amt == 0.0 && $label === '' && $rawRKey === '') {
+                continue;
+            }
+            if ($amt <= 0) {
+                return response()->json([
+                    'ok' => false,
+                    'error' => 'Nominal transaksi kas harus lebih dari 0.',
+                ], 422);
+            }
+
+            $rKey = null;
+            if ($rawRKey !== '') {
+                $rKey = ReportAndBackupController::sanitizeReceiptKey($rawRKey);
+                if ($rKey === null || !ReportAndBackupController::userOwnsReceiptKey($userId, $rKey)) {
+                    return response()->json([
+                        'ok' => false,
+                        'error' => 'Nota transaksi tidak valid atau bukan milik akun Anda.',
+                    ], 422);
+                }
+            }
+
+            $txType = in_array($ce['tx_type'] ?? '', ['REIMBURSE', 'ADVANCE_IN', 'ADVANCE_OUT', 'NON_REIMBURSE'], true)
+                ? $ce['tx_type']
+                : 'REIMBURSE';
+            $reimb = $txType === 'REIMBURSE' ? min($amt, max(0.0, (float) ($ce['amount_reimbursed'] ?? 0))) : 0.0;
+            $rawRDate = !empty($ce['reimbursed_date']) ? substr(trim((string) $ce['reimbursed_date']), 0, 10) : null;
+            $validRDate = ($rawRDate !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawRDate)) ? $rawRDate : null;
+
+            $cleanCashEntries[] = [
+                'id' => !empty($ce['id']) ? (int) $ce['id'] : null,
+                'tx_type' => $txType,
+                'item_label' => $label !== '' ? mb_substr($label, 0, 200) : 'Pengeluaran Operasional',
+                'amount_total' => $amt,
+                'amount_reimbursed' => $reimb,
+                'reimbursed_date' => $validRDate,
+                'receipt_key' => $rKey,
+                'notes' => mb_substr(trim((string) ($ce['notes'] ?? '')), 0, 255) ?: null,
+            ];
+        }
 
         if ($desc === '') {
             return response()->json(['ok' => false, 'error' => 'Deskripsi pekerjaan wajib diisi.'], 422);
@@ -668,7 +820,7 @@ class OpsHubController extends Controller
             $newParent,
             $reqProgressAfter,
             $autoCompleteParent,
-            $cashEntries
+            $cleanCashEntries
         ) {
             if ($parentId <= 0 && is_array($newParent)) {
                 $entId = (int) ($newParent['entity_id'] ?? 0);
@@ -714,12 +866,24 @@ class OpsHubController extends Controller
             $isRoutine = ($parentModel->tracking_mode === 'ROUTINE');
             $progBefore = null;
             $progAfter = null;
+            $previousParentId = null;
+            $previousLogProgBefore = null;
 
             if ($logId > 0) {
                 $wl = WorkLog::where('user_id', $userId)->findOrFail($logId);
+                $previousParentId = (int) $wl->parent_id;
+                $previousLogProgBefore = $wl->progress_before;
+                $parentSwitched = $previousParentId !== (int) $parentId;
+                $effectiveDate = $wl->report_date->format('Y-m-d');
+
                 if (!$isRoutine) {
-                    $progBefore = $wl->progress_before !== null ? (int) $wl->progress_before : (int) $parentModel->progress_pct;
-                    $progAfter = $reqProgressAfter !== null ? $reqProgressAfter : (int) ($wl->progress_after ?? $parentModel->progress_pct);
+                    if ($parentSwitched) {
+                        $progBefore = $this->resolveProgressBeforeLog($userId, $parentId, $effectiveDate, $time, $parentModel, $wl->id);
+                        $progAfter = $reqProgressAfter !== null ? $reqProgressAfter : $progBefore;
+                    } else {
+                        $progBefore = $wl->progress_before !== null ? (int) $wl->progress_before : (int) $parentModel->progress_pct;
+                        $progAfter = $reqProgressAfter !== null ? $reqProgressAfter : (int) ($wl->progress_after ?? $parentModel->progress_pct);
+                    }
                 }
                 $wl->update([
                     'log_time' => $time,
@@ -731,10 +895,9 @@ class OpsHubController extends Controller
                     'attachments_json' => !empty($cleanAttachments) ? $cleanAttachments : null,
                     'external_link' => $extLink !== '' ? $extLink : null,
                 ]);
-                CashTransaction::where('user_id', $userId)->where('work_log_id', $wl->id)->delete();
             } else {
                 if (!$isRoutine) {
-                    $progBefore = (int) ($parentModel->progress_pct ?? 0);
+                    $progBefore = $this->resolveProgressBeforeLog($userId, $parentId, $date, $time, $parentModel);
                     $progAfter = $reqProgressAfter !== null ? $reqProgressAfter : $progBefore;
                 }
                 $wl = WorkLog::create([
@@ -753,16 +916,13 @@ class OpsHubController extends Controller
                 ]);
             }
 
-            if (!$isRoutine && $progAfter !== null) {
-                $parentUpdates = ['progress_pct' => $progAfter, 'updated_at' => now()];
-                if ($progAfter >= 100 && $autoCompleteParent) {
-                    $parentUpdates['status'] = 'COMPLETED';
-                } elseif ($progAfter < 100 && $parentModel->status === 'COMPLETED') {
-                    $parentUpdates['status'] = 'ACTIVE';
+            $this->syncParentProgressFromLogs($parentModel, (int) $wl->id, $autoCompleteParent);
+
+            if ($previousParentId !== null && $previousParentId !== (int) $parentId) {
+                $oldParent = WorkParent::where('user_id', $userId)->find($previousParentId);
+                if ($oldParent !== null) {
+                    $this->syncParentProgressFromLogs($oldParent, null, false, $previousLogProgBefore);
                 }
-                $parentModel->update($parentUpdates);
-            } else {
-                $parentModel->update(['updated_at' => now()]);
             }
 
             if ($fromPlanId) {
@@ -772,36 +932,59 @@ class OpsHubController extends Controller
                 ]);
             }
 
-            foreach ($cashEntries as $ce) {
-                if (!is_array($ce)) {
-                    continue;
-                }
-                $label = trim((string) ($ce['item_label'] ?? ''));
-                $amt = (float) ($ce['amount_total'] ?? 0);
-                if ($amt <= 0 && $label === '') {
-                    continue;
-                }
-                $txType = in_array($ce['tx_type'] ?? '', ['REIMBURSE', 'ADVANCE_IN', 'ADVANCE_OUT', 'NON_REIMBURSE'], true)
-                    ? $ce['tx_type']
-                    : 'REIMBURSE';
-                $reimb = $txType === 'REIMBURSE' ? min($amt, max(0.0, (float) ($ce['amount_reimbursed'] ?? 0))) : 0.0;
-                $rDate = !empty($ce['reimbursed_date']) ? $ce['reimbursed_date'] : ($reimb > 0 ? $date : null);
-                $rKey = !empty($ce['receipt_key']) ? basename((string) $ce['receipt_key']) : null;
-                $notes = trim((string) ($ce['notes'] ?? ''));
+            $existingCash = $logId > 0
+                ? CashTransaction::where('user_id', $userId)->where('work_log_id', $wl->id)->get()->keyBy('id')
+                : collect();
+            $keptCashIds = [];
+            $txDate = $wl->report_date->format('Y-m-d');
 
-                CashTransaction::create([
-                    'user_id' => $userId,
-                    'work_log_id' => $wl->id,
+            foreach ($cleanCashEntries as $ce) {
+                $existing = $ce['id'] !== null ? $existingCash->get($ce['id']) : null;
+                $reimb = $ce['amount_reimbursed'];
+                $txType = $ce['tx_type'];
+
+                if ($txType !== 'REIMBURSE' || $reimb <= 0) {
+                    $rDate = null;
+                } elseif ($ce['reimbursed_date'] !== null) {
+                    $rDate = $ce['reimbursed_date'];
+                } elseif ($existing !== null && $existing->reimbursed_date !== null) {
+                    $rDate = $existing->reimbursed_date->format('Y-m-d');
+                } else {
+                    $rDate = $txDate;
+                }
+
+                $cashPayload = [
                     'parent_id' => $parentId,
-                    'tx_date' => $date,
+                    'tx_date' => $txDate,
                     'tx_type' => $txType,
-                    'item_label' => $label ?: 'Pengeluaran Operasional',
-                    'amount_total' => $amt,
+                    'item_label' => $ce['item_label'],
+                    'amount_total' => $ce['amount_total'],
                     'amount_reimbursed' => $reimb,
                     'reimbursed_date' => $rDate,
-                    'receipt_key' => $rKey,
-                    'notes' => $notes ?: null,
-                ]);
+                    'receipt_key' => $ce['receipt_key'],
+                    'notes' => $ce['notes'],
+                ];
+
+                if ($existing !== null) {
+                    $existing->update($cashPayload);
+                    $keptCashIds[] = (int) $existing->id;
+                } else {
+                    $created = CashTransaction::create($cashPayload + [
+                        'user_id' => $userId,
+                        'work_log_id' => $wl->id,
+                    ]);
+                    $keptCashIds[] = (int) $created->id;
+                }
+            }
+
+            if ($logId > 0) {
+                $toDelete = $existingCash->keys()->diff($keptCashIds)->all();
+                if (!empty($toDelete)) {
+                    CashTransaction::where('user_id', $userId)
+                        ->where('work_log_id', $wl->id)
+                        ->whereIn('id', $toDelete)
+                        ->delete();
+                }
             }
 
             return ['log_id' => $wl->id, 'parent_id' => $parentId];
@@ -817,26 +1000,189 @@ class OpsHubController extends Controller
         $wl = WorkLog::where('user_id', $userId)->findOrFail($id);
 
         DB::transaction(function () use ($userId, $wl) {
+            $parentId = (int) $wl->parent_id;
+            $fallbackProgress = $wl->progress_before;
+
+            NextPlan::where('user_id', $userId)
+                ->where('status', 'DONE')
+                ->where(function ($q) use ($wl) {
+                    $q->where('completed_log_id', $wl->id);
+                    if ($wl->from_plan_id) {
+                        $q->orWhere(function ($legacy) use ($wl) {
+                            $legacy->whereKey($wl->from_plan_id)->whereNull('completed_log_id');
+                        });
+                    }
+                })
+                ->update([
+                    'status' => 'PENDING',
+                    'completed_log_id' => null,
+                ]);
+
             CashTransaction::where('user_id', $userId)->where('work_log_id', $wl->id)->delete();
             $wl->delete();
+
+            $parent = WorkParent::where('user_id', $userId)->find($parentId);
+            if ($parent !== null) {
+                $this->syncParentProgressFromLogs($parent, null, false, $fallbackProgress);
+            }
         });
 
         return response()->json(['ok' => true]);
     }
 
+    public function searchWorkLogs(Request $request): JsonResponse
+    {
+        [$userIds, $isSuperadmin] = $this->resolveScope($request);
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:120'],
+            'entity_id' => ['nullable', 'integer', 'min:0'],
+            'parent_id' => ['nullable', 'integer', 'min:0'],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('date_from'), 'after_or_equal:date_from')],
+            'page' => ['sometimes', 'integer', 'min:1'],
+        ]);
+
+        $entityId = (int) ($filters['entity_id'] ?? 0);
+        $parentId = (int) ($filters['parent_id'] ?? 0);
+
+        $query = WorkLog::with(['parent.entity', 'cashTransactions', 'user:id,username,name'])
+            ->whereIn('user_id', $userIds)
+            ->orderByRaw('SUBSTR(report_date, 1, 10) DESC')
+            ->orderByDesc('log_time')
+            ->orderByDesc('id');
+
+        if ($parentId > 0) {
+            $query->where('parent_id', $parentId);
+        } elseif ($entityId > 0) {
+            $query->whereHas('parent', fn ($q) => $q->where('entity_id', $entityId));
+        }
+
+        if (isset($filters['date_from'])) {
+            $query->whereDate('report_date', '>=', $filters['date_from']);
+        }
+        if (isset($filters['date_to'])) {
+            $query->whereDate('report_date', '<=', $filters['date_to']);
+        }
+        if (filled($filters['q'] ?? null)) {
+            $term = '%' . strtr(mb_strtolower(trim((string) $filters['q'])), ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+            $query->where(function ($match) use ($term) {
+                $match->whereRaw("LOWER(work_description) LIKE ? ESCAPE '!'", [$term])
+                    ->orWhereRaw("LOWER(output_summary) LIKE ? ESCAPE '!'", [$term])
+                    ->orWhereHas('parent', fn ($p) => $p->whereRaw("LOWER(title) LIKE ? ESCAPE '!'", [$term]));
+            });
+        }
+
+        $page = $query->paginate(25);
+        $items = collect($page->items())->map(fn (WorkLog $wl) => [
+            'id' => $wl->id,
+            'owner_name' => $wl->user?->name ?? 'Member',
+            'report_date' => $wl->report_date->format('Y-m-d'),
+            'log_time' => substr((string) $wl->log_time, 0, 5),
+            'parent_id' => (int) $wl->parent_id,
+            'work_description' => $wl->work_description,
+            'output_summary' => $wl->output_summary,
+            'progress_before' => $wl->progress_before,
+            'progress_after' => $wl->progress_after,
+            'attachments' => is_array($wl->attachments_json) ? $wl->attachments_json : [],
+            'external_link' => $wl->external_link,
+            'parent_title' => $wl->parent?->title ?? '-',
+            'role_tag' => $wl->parent?->role_tag ?? 'OPS',
+            'tracking_mode' => $wl->parent?->tracking_mode ?: 'PROJECT',
+            'entity_code' => $wl->parent?->entity?->code ?? '-',
+            'entity_name' => $wl->parent?->entity?->name ?? '-',
+            'entity_color' => $wl->parent?->entity?->color_hex ?? '#18181b',
+            'cash_count' => $wl->cashTransactions->count(),
+            'cash_total' => (float) $wl->cashTransactions->sum('amount_total'),
+        ])->values();
+
+        $parentSummary = null;
+        if ($parentId > 0) {
+            $parentModel = WorkParent::with(['entity', 'user:id,username,name'])
+                ->whereIn('user_id', $userIds)
+                ->withCount('logs as log_count')
+                ->find($parentId);
+
+            if ($parentModel !== null) {
+                $pendingPlans = NextPlan::where('user_id', $parentModel->user_id)
+                    ->where('parent_id', $parentModel->id)
+                    ->where('status', 'PENDING')
+                    ->orderBy('target_date')
+                    ->get()
+                    ->map(fn (NextPlan $np) => [
+                        'id' => $np->id,
+                        'target_date' => $np->target_date->format('Y-m-d'),
+                        'plan_text' => $np->plan_text,
+                    ])->values();
+
+                $cashStats = CashTransaction::where('user_id', $parentModel->user_id)
+                    ->where('parent_id', $parentModel->id)
+                    ->selectRaw("
+                        COALESCE(SUM(CASE WHEN tx_type = 'REIMBURSE' THEN amount_total ELSE 0 END), 0) as reimb_total,
+                        COALESCE(SUM(CASE WHEN tx_type = 'REIMBURSE' AND amount_reimbursed + 0.001 < amount_total THEN (amount_total - amount_reimbursed) ELSE 0 END), 0) as reimb_unpaid,
+                        COALESCE(SUM(CASE WHEN tx_type = 'ADVANCE_IN' THEN amount_total ELSE 0 END), 0) as adv_in,
+                        COALESCE(SUM(CASE WHEN tx_type = 'ADVANCE_OUT' THEN amount_total ELSE 0 END), 0) as adv_out
+                    ")
+                    ->first();
+
+                $parentSummary = [
+                    'id' => $parentModel->id,
+                    'title' => $parentModel->title,
+                    'description' => $parentModel->description,
+                    'role_tag' => $parentModel->role_tag,
+                    'tracking_mode' => $parentModel->tracking_mode ?: 'PROJECT',
+                    'progress_pct' => (int) ($parentModel->progress_pct ?? 0),
+                    'status' => $parentModel->status,
+                    'entity_code' => $parentModel->entity?->code ?? '-',
+                    'entity_name' => $parentModel->entity?->name ?? '-',
+                    'entity_color' => $parentModel->entity?->color_hex ?? '#18181b',
+                    'log_count' => (int) $parentModel->log_count,
+                    'reimburse_total' => (float) ($cashStats->reimb_total ?? 0),
+                    'reimburse_unpaid' => (float) ($cashStats->reimb_unpaid ?? 0),
+                    'advance_balance' => (float) ($cashStats->adv_in ?? 0) - (float) ($cashStats->adv_out ?? 0),
+                    'pending_plans' => $pendingPlans,
+                ];
+            }
+        }
+
+        return response()->json([
+            'ok' => true,
+            'read_only' => $isSuperadmin,
+            'logs' => $items,
+            'parent_summary' => $parentSummary,
+            'pagination' => [
+                'page' => $page->currentPage(),
+                'last_page' => $page->lastPage(),
+                'total' => $page->total(),
+            ],
+        ]);
+    }
+
     public function savePlan(Request $request): JsonResponse
     {
         $userId = $this->requireMemberUserId();
+        $id = (int) $request->input('id', 0);
+
         $data = $request->validate([
-            'source_date' => ['required', 'date_format:Y-m-d'],
+            'source_date' => $id > 0 ? ['nullable', 'date_format:Y-m-d'] : ['required', 'date_format:Y-m-d'],
             'target_date' => ['required', 'date_format:Y-m-d'],
             'parent_id' => [
                 'required',
                 'integer',
                 Rule::exists('work_parents', 'id')->where(fn ($q) => $q->where('user_id', $userId)),
             ],
-            'plan_text' => ['required', 'string'],
+            'plan_text' => ['required', 'string', 'max:2000'],
         ]);
+
+        if ($id > 0) {
+            $plan = NextPlan::where('user_id', $userId)->findOrFail($id);
+            $plan->update([
+                'target_date' => $data['target_date'],
+                'parent_id' => $data['parent_id'],
+                'plan_text' => trim($data['plan_text']),
+            ]);
+
+            return response()->json(['ok' => true, 'id' => $plan->id]);
+        }
 
         $plan = NextPlan::create([
             'user_id' => $userId,
@@ -848,6 +1194,37 @@ class OpsHubController extends Controller
         ]);
 
         return response()->json(['ok' => true, 'id' => $plan->id]);
+    }
+
+    public function reschedulePlan(Request $request): JsonResponse
+    {
+        $userId = $this->requireMemberUserId();
+        $data = $request->validate([
+            'id' => ['required', 'integer'],
+            'target_date' => ['nullable', 'date_format:Y-m-d', 'required_without:days'],
+            'days' => ['nullable', 'integer', 'min:-365', 'max:365', 'required_without:target_date'],
+        ]);
+
+        $plan = NextPlan::where('user_id', $userId)->findOrFail($data['id']);
+
+        if (!empty($data['target_date'])) {
+            $newTarget = $data['target_date'];
+        } else {
+            $today = Carbon::today();
+            $base = $plan->target_date->greaterThan($today) ? $plan->target_date->copy() : $today;
+            $newTarget = $base->addDays((int) $data['days'])->toDateString();
+        }
+
+        $plan->update([
+            'target_date' => $newTarget,
+            'status' => 'PENDING',
+        ]);
+
+        return response()->json([
+            'ok' => true,
+            'id' => $plan->id,
+            'target_date' => $newTarget,
+        ]);
     }
 
     public function updatePlanStatus(Request $request): JsonResponse
@@ -953,6 +1330,8 @@ class OpsHubController extends Controller
     public function saveCashTx(Request $request): JsonResponse
     {
         $userId = $this->requireMemberUserId();
+        $id = (int) $request->input('id', 0);
+
         $data = $request->validate([
             'parent_id' => [
                 'required',
@@ -974,6 +1353,41 @@ class OpsHubController extends Controller
             ? min($amt, max(0.0, (float) ($data['amount_reimbursed'] ?? 0)))
             : 0.0;
 
+        $receiptKey = null;
+        if (!empty($data['receipt_key'])) {
+            $receiptKey = ReportAndBackupController::sanitizeReceiptKey($data['receipt_key']);
+            if ($receiptKey === null || !ReportAndBackupController::userOwnsReceiptKey($userId, $receiptKey)) {
+                return response()->json([
+                    'ok' => false,
+                    'error' => 'Nota transaksi tidak valid atau bukan milik akun Anda.',
+                ], 422);
+            }
+        }
+
+        if ($id > 0) {
+            $tx = CashTransaction::where('user_id', $userId)->findOrFail($id);
+            $rDate = null;
+            if ($data['tx_type'] === 'REIMBURSE' && $reimb > 0) {
+                $rDate = !empty($data['reimbursed_date'])
+                    ? $data['reimbursed_date']
+                    : ($tx->reimbursed_date?->format('Y-m-d') ?? $data['tx_date']);
+            }
+
+            $tx->update([
+                'parent_id' => $data['parent_id'],
+                'tx_date' => $data['tx_date'],
+                'tx_type' => $data['tx_type'],
+                'item_label' => trim($data['item_label']),
+                'amount_total' => $amt,
+                'amount_reimbursed' => $reimb,
+                'reimbursed_date' => $rDate,
+                'receipt_key' => $receiptKey,
+                'notes' => isset($data['notes']) && trim((string) $data['notes']) !== '' ? trim((string) $data['notes']) : null,
+            ]);
+
+            return response()->json(['ok' => true, 'id' => $tx->id]);
+        }
+
         $tx = CashTransaction::create([
             'user_id' => $userId,
             'work_log_id' => null,
@@ -984,7 +1398,7 @@ class OpsHubController extends Controller
             'amount_total' => $amt,
             'amount_reimbursed' => $reimb,
             'reimbursed_date' => $reimb > 0 ? ($data['reimbursed_date'] ?? $data['tx_date']) : null,
-            'receipt_key' => !empty($data['receipt_key']) ? basename($data['receipt_key']) : null,
+            'receipt_key' => $receiptKey,
             'notes' => !empty($data['notes']) ? trim($data['notes']) : null,
         ]);
 
@@ -1014,6 +1428,57 @@ class OpsHubController extends Controller
         ]);
 
         return response()->json(['ok' => true]);
+    }
+
+    public function settleReimburseBatch(Request $request): JsonResponse
+    {
+        $userId = $this->requireMemberUserId();
+        $data = $request->validate([
+            'tx_ids' => ['required', 'array', 'min:1', 'max:200'],
+            'tx_ids.*' => ['integer', 'min:1'],
+            'reimbursed_date' => ['nullable', 'date_format:Y-m-d'],
+            'notes' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $ids = array_values(array_unique(array_map('intval', $data['tx_ids'])));
+        $reimbDate = $data['reimbursed_date'] ?? Carbon::today()->toDateString();
+        $batchNote = trim((string) ($data['notes'] ?? ''));
+
+        $summary = DB::transaction(function () use ($userId, $ids, $reimbDate, $batchNote) {
+            $rows = CashTransaction::where('user_id', $userId)
+                ->where('tx_type', 'REIMBURSE')
+                ->whereIn('id', $ids)
+                ->whereRaw('amount_reimbursed + 0.001 < amount_total')
+                ->get();
+
+            $settledCount = 0;
+            $settledAmount = 0.0;
+
+            foreach ($rows as $tx) {
+                $delta = max(0.0, (float) $tx->amount_total - (float) $tx->amount_reimbursed);
+                $noteValue = $tx->notes;
+                if ($batchNote !== '') {
+                    $noteValue = $noteValue
+                        ? mb_substr($noteValue . ' · ' . $batchNote, 0, 255)
+                        : $batchNote;
+                }
+
+                $tx->update([
+                    'amount_reimbursed' => (float) $tx->amount_total,
+                    'reimbursed_date' => $reimbDate,
+                    'notes' => $noteValue,
+                ]);
+                $settledCount++;
+                $settledAmount += $delta;
+            }
+
+            return [
+                'settled_count' => $settledCount,
+                'settled_amount' => round($settledAmount, 2),
+            ];
+        });
+
+        return response()->json(['ok' => true] + $summary);
     }
 
     public function deleteCashTx(Request $request): JsonResponse

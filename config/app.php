@@ -15,6 +15,8 @@ return [
 
     'name' => env('APP_NAME', 'Laravel'),
 
+    'version' => '3.6.0',
+
     /*
     |--------------------------------------------------------------------------
     | Application Environment

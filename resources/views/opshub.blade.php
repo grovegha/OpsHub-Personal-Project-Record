@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#09090b" />
   <meta name="csrf-token" content="{{ csrf_token() }}" />
   <title>OpsHub</title>
-  <link rel="manifest" href="./manifest.json?v=3.3.0-rc" />
+  <link rel="manifest" href="./manifest.json?v={{ config('app.version', '3.6.0') }}" />
   <link rel="icon" href="./favicon.ico" sizes="16x16 32x32 48x48" />
   <link rel="icon" type="image/svg+xml" href="./assets/brand/opshub-favicon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/brand/opshub-apple-touch.png" />
@@ -22,7 +22,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./assets/styles.css?v=3.3.0-rc" />
+  <link rel="stylesheet" href="./assets/styles.css?v={{ config('app.version', '3.6.0') }}" />
 </head>
 <body>
 
@@ -184,6 +184,9 @@
 
       <!-- Main Workspace -->
       <main class="main-area">
+        <div id="offline-banner" class="offline-banner no-print hidden" role="status">
+          Mode offline aktif — draf catatan harian tetap tersimpan di perangkat ini hingga koneksi kembali.
+        </div>
         <!-- Superadmin Read-Only Governance Filter Bar -->
         <div id="sa-monitor-bar" class="sa-monitor-bar no-print hidden">
           <div class="sa-monitor-left">
@@ -206,6 +209,7 @@
               <h1 class="page-title" id="dash-title">Dashboard</h1>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline" id="btn-open-palette" title="Pencarian & Perintah Cepat (Ctrl+K)">Cari Cepat <kbd class="kbd-chip">Ctrl+K</kbd></button>
               <button type="button" class="btn btn-outline" id="btn-dash-to-reports">Buka Report Archive</button>
               <button type="button" class="btn btn-primary write-only" id="btn-dash-to-daily">+ Catat Pekerjaan</button>
             </div>
@@ -300,6 +304,7 @@
               <h1 class="page-title">Daily Report</h1>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm btn-outline" id="btn-open-log-search">Cari Log</button>
               <button type="button" class="btn btn-sm btn-outline" id="btn-prev-day">Sebelumnya</button>
               <button type="button" class="btn btn-sm btn-primary" id="btn-today">Hari Ini</button>
               <button type="button" class="btn btn-sm btn-outline" id="btn-next-day">Berikutnya</button>
@@ -373,11 +378,11 @@
                   <textarea id="log-description" placeholder="Tulis pekerjaan atau hasilnya…" rows="3" required></textarea>
                 </div>
 
-                @if (config('services.opshub_ai.enabled') && filled(config('services.opshub_ai.key')))
+                @if (\App\Services\OpsHubAiClient::isConfigured())
                   <details id="log-ai-option" class="col-12 log-option">
-                    <summary>Bantu isi dari catatan</summary>
+                    <summary>Bantu isi dari catatan (AI · {{ strtoupper(\App\Services\OpsHubAiClient::provider()) }})</summary>
                     <div class="log-option-body">
-                      <p class="log-form-date">OpenAI menerima catatan di atas dan pilihan proyek dari akun ini saat kamu meminta saran.</p>
+                      <p class="log-form-date">Catatan di atas dan daftar proyek aktif dikirim ke penyedia AI saat kamu meminta saran.</p>
                       <button type="button" id="btn-suggest-log" class="btn btn-outline">Buat saran AI</button>
                       <p id="log-ai-status" class="log-save-status" role="status"></p>
                       <div id="log-ai-result" class="hidden">
@@ -471,6 +476,7 @@
 
                 <div class="col-12 log-submit-bar">
                   <p id="log-save-status" class="log-save-status" role="status"></p>
+                  <span class="kbd-hint">Ctrl+Enter</span>
                   <button type="submit" class="btn btn-primary" id="btn-submit-work-log">Simpan Pekerjaan</button>
                 </div>
               </div>
@@ -524,6 +530,7 @@
             </div>
 
             <form id="plan-form" class="form-grid write-only" style="margin-bottom:14px;">
+              <input type="hidden" id="plan-edit-id" value="" />
               <div class="col-4">
                 <label class="field-label" for="plan-parent-select">Proyek atau Rutinitas</label>
                 <select id="plan-parent-select" required></select>
@@ -536,8 +543,9 @@
                 <label class="field-label">Rencana Tindakan</label>
                 <input type="text" id="plan-text" placeholder="Rencana kerja selanjutnya..." required />
               </div>
-              <div class="col-2" style="display:flex;align-items:flex-end;">
-                <button type="submit" class="btn btn-primary" style="width:100%;">+ Tambah Plan</button>
+              <div class="col-2" style="display:flex;align-items:flex-end;gap:6px;">
+                <button type="submit" id="btn-submit-plan" class="btn btn-primary" style="flex:1;">+ Tambah Plan</button>
+                <button type="button" id="btn-cancel-plan-edit" class="btn btn-outline hidden">Batal</button>
               </div>
             </form>
 
@@ -554,7 +562,14 @@
               <div class="page-kicker">01 / WORKSPACE</div>
               <h1 class="page-title">Report Archive</h1>
             </div>
-            <button type="button" id="btn-print-report" class="btn btn-primary" disabled>Cetak / Simpan PDF</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" id="btn-copy-report-text" class="btn btn-outline" disabled>Salin Ringkasan</button>
+              <button type="button" id="btn-export-report-csv" class="btn btn-outline" disabled>Export CSV</button>
+              @if (\App\Services\OpsHubAiClient::isConfigured())
+                <button type="button" id="btn-ai-report-summary" class="btn btn-outline" disabled>Ringkasan AI</button>
+              @endif
+              <button type="button" id="btn-print-report" class="btn btn-primary" disabled>Cetak / Simpan PDF</button>
+            </div>
           </div>
 
           <div class="card no-print">
@@ -566,15 +581,24 @@
                 <button type="button" class="seg-btn" data-period="quarterly">Quarterly</button>
                 <button type="button" class="seg-btn" data-period="semiannual">Semi-Annual</button>
                 <button type="button" class="seg-btn" data-period="annual">Annual</button>
+                <button type="button" class="seg-btn" data-period="custom">Custom</button>
               </div>
             </div>
 
             <div class="form-grid" style="margin-bottom:12px;">
-              <div class="col-3">
+              <div class="col-3" id="report-ref-date-wrap">
                 <label class="field-label">Tanggal Acuan</label>
                 <input type="date" id="report-ref-date" />
               </div>
-              <div class="col-6">
+              <div class="col-3 hidden" id="report-custom-start-wrap">
+                <label class="field-label">Dari Tanggal</label>
+                <input type="date" id="report-custom-start" />
+              </div>
+              <div class="col-3 hidden" id="report-custom-end-wrap">
+                <label class="field-label">Sampai Tanggal</label>
+                <input type="date" id="report-custom-end" />
+              </div>
+              <div class="col-6" id="report-entity-filter-wrap">
                 <label class="field-label">Filter Entitas</label>
                 <select id="report-entity-filter"></select>
               </div>
@@ -601,6 +625,7 @@
 
           <p id="report-status" class="log-save-status no-print" role="status"></p>
           <button type="button" id="btn-print-missing-attachments" class="btn btn-outline no-print hidden">Tetap cetak</button>
+          <div id="report-ai-summary-card" class="card hidden"></div>
           <div id="report-output-area"></div>
         </section>
 
@@ -613,7 +638,10 @@
               <div class="page-kicker">02 / FINANCE</div>
               <h1 class="page-title">Cashflow</h1>
             </div>
-            <button type="button" id="btn-open-standalone-cash" class="btn btn-primary write-only">+ Catat Transaksi Kas</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="btn-export-cash-csv" class="btn btn-outline">Export CSV</button>
+              <button type="button" id="btn-open-standalone-cash" class="btn btn-primary write-only">+ Catat Transaksi Kas</button>
+            </div>
           </div>
 
           <div class="card">
@@ -666,6 +694,13 @@
               </div>
             </form>
             <p id="cash-ledger-status" class="log-save-status" role="status"></p>
+            <div id="cash-batch-bar" class="batch-action-bar write-only hidden">
+              <span id="cash-batch-summary" style="font-size:12.5px;font-weight:600;"></span>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" id="btn-open-batch-settle" class="btn btn-sm btn-primary">Lunasi Terpilih</button>
+                <button type="button" id="btn-clear-cash-selection" class="btn btn-sm btn-outline">Batal Pilih</button>
+              </div>
+            </div>
 
             <div id="cash-ledger-table"></div>
           </div>
@@ -737,6 +772,34 @@
                 <button type="button" id="btn-cancel-mp" class="btn btn-outline hidden">Batal</button>
               </div>
             </form>
+
+            <div id="mp-filter-bar" class="form-grid" style="margin-bottom:14px;">
+              <div class="col-5">
+                <label class="field-label" for="mp-search">Cari Proyek / Rutinitas</label>
+                <input type="search" id="mp-search" placeholder="Nama parent atau ruang lingkup..." />
+              </div>
+              <div class="col-3">
+                <label class="field-label" for="mp-filter-entity">Entitas</label>
+                <select id="mp-filter-entity"></select>
+              </div>
+              <div class="col-2">
+                <label class="field-label" for="mp-filter-status">Status</label>
+                <select id="mp-filter-status">
+                  <option value="ALL">Semua</option>
+                  <option value="ACTIVE">ACTIVE</option>
+                  <option value="ON_HOLD">ON_HOLD</option>
+                  <option value="COMPLETED">COMPLETED</option>
+                </select>
+              </div>
+              <div class="col-2">
+                <label class="field-label" for="mp-filter-mode">Mode</label>
+                <select id="mp-filter-mode">
+                  <option value="ALL">Semua</option>
+                  <option value="PROJECT">Proyek</option>
+                  <option value="ROUTINE">Rutinitas</option>
+                </select>
+              </div>
+            </div>
 
             <div id="master-parents-table"></div>
           </div>
@@ -900,17 +963,25 @@
                 </div>
 
                 <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                  <button type="button" id="btn-export-backup" class="btn btn-primary">Unduh Backup (.JSON)</button>
+                  <button type="button" id="btn-export-backup-zip" class="btn btn-primary">Unduh Backup Penuh (.ZIP)</button>
+                  <button type="button" id="btn-export-backup" class="btn btn-outline">Unduh Data Saja (.JSON)</button>
                   <button type="button" id="btn-install-pwa" class="btn btn-outline hidden">Install Aplikasi (PWA)</button>
                 </div>
 
-                <!-- Superadmin-Only Restore & Reset -->
+                <!-- Superadmin-Only Restore, Storage Sweeper & Reset -->
                 <div id="sa-restore-controls" class="subform-panel hidden">
-                  <div style="font-size:12px;font-weight:700;margin-bottom:8px;">Pemulihan & Reset Sistem (Khusus Superadmin)</div>
-                  <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                    <button type="button" id="btn-trigger-import" class="btn btn-outline">Import & Restore (.JSON)</button>
-                    <input type="file" id="input-import-backup" accept=".json,application/json" class="hidden" />
+                  <div style="font-size:12px;font-weight:700;margin-bottom:8px;">Pemulihan, Pembersihan Storage & Reset Sistem (Khusus Superadmin)</div>
+                  <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;">
+                    <button type="button" id="btn-trigger-import" class="btn btn-outline">Import & Restore (.ZIP / .JSON)</button>
+                    <input type="file" id="input-import-backup" accept=".json,.zip,application/json,application/zip" class="hidden" />
                     <button type="button" id="btn-clear-data" class="btn btn-danger">Reset Data Operasional</button>
+                  </div>
+                  <div class="storage-audit-box">
+                    <div id="sa-storage-stats" style="font-size:12px;color:var(--text-muted);">Tekan "Audit Storage" untuk memindai file nota/bukti yatim.</div>
+                    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
+                      <button type="button" id="btn-audit-orphans" class="btn btn-sm btn-outline">Audit Storage</button>
+                      <button type="button" id="btn-sweep-orphans" class="btn btn-sm btn-danger" disabled>Bersihkan File Yatim (&gt;24 Jam)</button>
+                    </div>
                   </div>
                 </div>
 
@@ -996,11 +1067,13 @@
     </div>
   </div>
 
-  <!-- MODAL TRANSAKSI KAS MANDIRI -->
+  <!-- MODAL TRANSAKSI KAS MANDIRI (TAMBAH & EDIT) -->
   <div id="modal-standalone-cash" class="modal-backdrop hidden">
     <div class="modal-card">
-      <h3 style="font-size:15.5px;font-weight:700;margin-bottom:14px;">Catat Transaksi Kas Mandiri</h3>
+      <h3 id="sc-modal-title" style="font-size:15.5px;font-weight:700;margin-bottom:14px;">Catat Transaksi Kas Mandiri</h3>
       <form id="standalone-cash-form">
+        <input type="hidden" id="sc-id" value="" />
+        <input type="hidden" id="sc-reimbursed-date" value="" />
         <div style="margin-bottom:10px;">
           <label class="field-label" for="sc-parent">Proyek atau Rutinitas</label>
           <select id="sc-parent" required></select>
@@ -1034,7 +1107,12 @@
           <label class="field-label">Bukti / Nota</label>
           <input type="file" id="sc-file" accept="image/*,application/pdf" style="font-size:12px;" />
           <input type="hidden" id="sc-receipt-key" value="" />
-          <div id="sc-receipt-status" style="font-size:11.5px;color:var(--text-muted);margin-top:3px;"></div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;">
+            <div id="sc-receipt-status" style="font-size:11.5px;color:var(--text-muted);"></div>
+            @if (\App\Services\OpsHubAiClient::isConfigured())
+              <button type="button" id="btn-sc-ocr" class="btn btn-sm btn-outline hidden">Baca Nota (AI OCR)</button>
+            @endif
+          </div>
         </div>
         <div style="margin-bottom:14px;">
           <label class="field-label">Catatan</label>
@@ -1042,11 +1120,89 @@
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px;">
           <button type="button" id="btn-close-sc" class="btn btn-outline">Batal</button>
-          <button type="submit" class="btn btn-primary">Simpan</button>
+          <button type="submit" id="btn-submit-sc" class="btn btn-primary">Simpan</button>
         </div>
       </form>
     </div>
   </div>
+
+  <!-- MODAL PENCAIRAN MASSAL REIMBURSE -->
+  <div id="modal-batch-settle" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 style="font-size:15.5px;font-weight:700;margin-bottom:4px;">Lunasi Reimburse Massal</h3>
+      <p id="batch-settle-desc" style="font-size:12.5px;color:var(--text-muted);margin-bottom:14px;"></p>
+      <form id="batch-settle-form">
+        <div style="margin-bottom:12px;">
+          <label class="field-label">Tanggal Pencairan</label>
+          <input type="date" id="batch-settle-date" required />
+        </div>
+        <div style="margin-bottom:16px;">
+          <label class="field-label">Referensi Transfer / Catatan (Opsional)</label>
+          <input type="text" id="batch-settle-notes" maxlength="200" placeholder="Misal: Transfer BCA Batch #12" />
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" id="btn-close-batch-settle" class="btn btn-outline">Batal</button>
+          <button type="submit" class="btn btn-primary">Lunasi Semua Terpilih</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- DIALOG COMMAND PALETTE (Ctrl+K) -->
+  <dialog id="dialog-command-palette" class="project-picker" aria-labelledby="cmd-palette-title">
+    <div class="project-picker-header">
+      <h2 id="cmd-palette-title">Navigasi & Perintah Cepat</h2>
+      <button type="button" id="cmd-palette-close" class="btn btn-outline">Tutup</button>
+    </div>
+    <input type="search" id="cmd-palette-search" placeholder="Ketik menu, nama proyek, atau perintah..." autocomplete="off" />
+    <div id="cmd-palette-results" class="project-picker-results"></div>
+  </dialog>
+
+  <!-- DIALOG PENCARIAN LOG & TIMELINE PROYEK -->
+  <dialog id="dialog-log-search" class="project-picker dialog-wide" aria-labelledby="log-search-title">
+    <div class="project-picker-header">
+      <div>
+        <h2 id="log-search-title">Cari Riwayat Pekerjaan</h2>
+        <p id="log-search-subtitle" style="font-size:12px;color:var(--text-muted);"></p>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button type="button" id="btn-log-search-quick-add" class="btn btn-sm btn-primary write-only hidden">+ Log Proyek Ini</button>
+        <button type="button" id="log-search-close" class="btn btn-outline">Tutup</button>
+      </div>
+    </div>
+    <div id="log-search-parent-summary" class="hidden" style="margin-bottom:10px;"></div>
+    <form id="log-search-form" class="form-grid" style="margin-bottom:10px;">
+      <div class="col-5">
+        <input type="search" id="ls-query" placeholder="Kata kunci deskripsi, hasil, atau proyek..." />
+      </div>
+      <div class="col-3">
+        <input type="date" id="ls-date-from" aria-label="Dari tanggal" />
+      </div>
+      <div class="col-3">
+        <input type="date" id="ls-date-to" aria-label="Sampai tanggal" />
+      </div>
+      <div class="col-1">
+        <button type="submit" class="btn btn-primary" style="width:100%;">Cari</button>
+      </div>
+    </form>
+    <p id="log-search-status" class="log-save-status" role="status"></p>
+    <div id="log-search-results" class="project-picker-results"></div>
+  </dialog>
+
+  <!-- DIALOG KONFIRMASI KUSTOM (ANTI-ALERT/CONFIRM NATIVE) -->
+  <dialog id="dialog-confirm" class="project-picker dialog-compact" aria-labelledby="confirm-dialog-title">
+    <div class="project-picker-header">
+      <h2 id="confirm-dialog-title">Konfirmasi</h2>
+    </div>
+    <p id="confirm-dialog-message" style="font-size:13px;color:var(--text-muted);margin-bottom:12px;white-space:pre-line;"></p>
+    <div id="confirm-dialog-input-wrap" class="hidden" style="margin-bottom:12px;">
+      <input type="text" id="confirm-dialog-input" autocomplete="off" />
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
+      <button type="button" id="confirm-dialog-cancel" class="btn btn-outline">Batal</button>
+      <button type="button" id="confirm-dialog-ok" class="btn btn-primary">Lanjutkan</button>
+    </div>
+  </dialog>
 
   <dialog id="project-picker" class="project-picker" aria-labelledby="project-picker-title">
     <div class="project-picker-header">
@@ -1063,6 +1219,6 @@
 
   <div id="toast" class="toast hidden" role="status"></div>
 
-  <script src="./assets/app.js?v=3.3.0-rc"></script>
+  <script type="module" src="./assets/app.js?v={{ config('app.version', '3.6.0') }}"></script>
 </body>
 </html>

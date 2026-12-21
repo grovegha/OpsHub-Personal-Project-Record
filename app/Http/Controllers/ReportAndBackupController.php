@@ -50,8 +50,22 @@ class ReportAndBackupController extends Controller
         return [!empty($memberIds) ? $memberIds : [-1], true, 0, 'Semua Anggota Divisi'];
     }
 
-    private function computeBounds(string $periodType, string $refDateStr): array
-    {
+    private static function computeBounds(
+        string $periodType,
+        string $refDateStr,
+        ?string $customStart = null,
+        ?string $customEnd = null,
+    ): array {
+        if ($periodType === 'custom') {
+            $today = Carbon::today()->toDateString();
+            $s = ($customStart !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $customStart)) ? $customStart : $today;
+            $e = ($customEnd !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $customEnd)) ? $customEnd : $s;
+            if ($e < $s) {
+                [$s, $e] = [$e, $s];
+            }
+            return [$s, $e, "Custom Report ({$s} s/d {$e})"];
+        }
+
         try {
             $ref = Carbon::createFromFormat('Y-m-d', $refDateStr)->startOfDay();
         } catch (\Throwable) {
@@ -93,15 +107,20 @@ class ReportAndBackupController extends Controller
         };
     }
 
-    public function getPeriodReport(Request $request): JsonResponse
+    /**
+     * @return array<string, mixed>
+     */
+    public function buildPeriodReportData(Request $request): array
     {
         [$userIds, $isSuperadmin, $selectedUserId, $ownerLabel] = $this->resolveScope($request);
 
-        $periodType = (string) $request->query('period_type', 'monthly');
-        $refDate = (string) $request->query('ref_date', Carbon::today()->toDateString());
-        $entityId = (int) $request->query('entity_id', 0);
+        $periodType = (string) $request->input('period_type', 'monthly');
+        $refDate = (string) $request->input('ref_date', Carbon::today()->toDateString());
+        $customStart = $request->input('start_date') ? (string) $request->input('start_date') : null;
+        $customEnd = $request->input('end_date') ? (string) $request->input('end_date') : null;
+        $entityId = (int) $request->input('entity_id', 0);
 
-        [$startDate, $endDate, $periodTitle] = $this->computeBounds($periodType, $refDate);
+        [$startDate, $endDate, $periodTitle] = self::computeBounds($periodType, $refDate, $customStart, $customEnd);
 
         $logsQuery = WorkLog::with(['parent.entity', 'user:id,username,name'])
             ->whereIn('user_id', $userIds)
@@ -147,7 +166,11 @@ class ReportAndBackupController extends Controller
         $today = Carbon::today();
 
         $formattedCash = [];
+        $cashParentsById = [];
         foreach ($cashRows as $cr) {
+            if ($cr->parent !== null) {
+                $cashParentsById[$cr->parent_id] = $cr->parent;
+            }
             $refCode = null;
             if (!empty($cr->receipt_key)) {
                 $refCode = sprintf('N-%02d', $refIndex++);
@@ -315,7 +338,7 @@ class ReportAndBackupController extends Controller
                 ];
             }
             if (!isset($grouped[$eId]['parents'][$pId])) {
-                $pModel = WorkParent::find($pId);
+                $pModel = $cashParentsById[$pId] ?? null;
                 $grouped[$eId]['parents'][$pId] = [
                     'parent_id' => $pId,
                     'parent_title' => $fc['parent_title'],
@@ -358,7 +381,7 @@ class ReportAndBackupController extends Controller
         $plansTotal = $periodPlans->count();
         $plansDone = $periodPlans->where('status', 'DONE')->count();
 
-        return response()->json([
+        return [
             'ok' => true,
             'meta' => [
                 'period_type' => $periodType,
@@ -388,6 +411,7 @@ class ReportAndBackupController extends Controller
             ],
             'entities_breakdown' => $entitiesBreakdown,
             'outstanding_reimbursements' => $outstandingList,
+            'all_cash_rows' => $formattedCash,
             'work_evidence_gallery' => $workEvidenceGallery,
             'receipt_gallery' => $receiptGallery,
             'forward_plans' => $forwardPlans->map(fn (NextPlan $fp) => [
@@ -397,7 +421,146 @@ class ReportAndBackupController extends Controller
                 'parent_title' => $fp->parent?->title ?? '-',
                 'plan_text' => $fp->plan_text,
             ])->values(),
+        ];
+    }
+
+    public function getPeriodReport(Request $request): JsonResponse
+    {
+        $data = $this->buildPeriodReportData($request);
+        unset($data['all_cash_rows']);
+
+        return response()->json($data);
+    }
+
+    private static function csvSafe(mixed $val): string
+    {
+        $str = (string) ($val ?? '');
+        if ($str !== '' && preg_match('/^[=+\-@\t\r]/', $str)) {
+            return "'" . $str;
+        }
+
+        return $str;
+    }
+
+    private function buildCsvResponse(array $headers, iterable $rows, string $filename): Response
+    {
+        $stream = fopen('php://temp', 'r+');
+        fwrite($stream, "\xEF\xBB\xBF");
+        fputcsv($stream, $headers);
+        foreach ($rows as $row) {
+            fputcsv($stream, $row);
+        }
+        rewind($stream);
+        $csv = (string) stream_get_contents($stream);
+        fclose($stream);
+
+        return response($csv, 200, [
+            'Content-Type' => 'text/csv; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
+    }
+
+    public function exportCashflowCsv(Request $request): Response
+    {
+        [$userIds, , , $ownerLabel] = $this->resolveScope($request);
+        $filters = $request->validate([
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d'],
+            'search' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $entityId = (int) $request->query('entity_id', 0);
+        $statusFilter = (string) $request->query('status', 'ALL');
+
+        $query = CashTransaction::with(['parent.entity', 'user:id,username,name'])
+            ->whereIn('user_id', $userIds)
+            ->orderByDesc('tx_date')
+            ->orderByDesc('id');
+
+        if ($entityId > 0) {
+            $query->whereHas('parent', fn ($q) => $q->where('entity_id', $entityId));
+        }
+        if (isset($filters['date_from'])) {
+            $query->where('tx_date', '>=', $filters['date_from']);
+        }
+        if (isset($filters['date_to'])) {
+            $query->where('tx_date', '<=', $filters['date_to']);
+        }
+        if (filled($filters['search'] ?? null)) {
+            $term = '%' . strtr(mb_strtolower($filters['search']), ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+            $query->where(function ($match) use ($term) {
+                $match->whereRaw("LOWER(item_label) LIKE ? ESCAPE '!'", [$term])
+                    ->orWhereRaw("LOWER(notes) LIKE ? ESCAPE '!'", [$term])
+                    ->orWhereHas('parent', fn ($parent) => $parent->whereRaw("LOWER(title) LIKE ? ESCAPE '!'", [$term]));
+            });
+        }
+        if ($statusFilter !== 'ALL') {
+            $query->withLedgerStatus($statusFilter);
+        }
+
+        $rows = [];
+        foreach ($query->get() as $ct) {
+            $rows[] = [
+                $ct->tx_date->format('Y-m-d'),
+                self::csvSafe($ct->user?->name ?? 'Member'),
+                self::csvSafe($ct->parent?->entity?->code ?? '-'),
+                self::csvSafe($ct->parent?->title ?? '-'),
+                $ct->tx_type,
+                $ct->reimburse_status,
+                self::csvSafe($ct->item_label),
+                number_format((float) $ct->amount_total, 2, '.', ''),
+                number_format((float) $ct->amount_reimbursed, 2, '.', ''),
+                number_format($ct->outstanding, 2, '.', ''),
+                $ct->reimbursed_date?->format('Y-m-d') ?? '',
+                self::csvSafe($ct->notes ?? ''),
+                self::csvSafe($ct->receipt_key ?? ''),
+            ];
+        }
+
+        $slug = Str::slug($ownerLabel ?: 'opshub', '_');
+        $filename = 'opshub_cashflow_' . $slug . '_' . now()->format('Ymd_His') . '.csv';
+
+        return $this->buildCsvResponse(
+            ['Tanggal', 'Anggota', 'Entitas', 'Proyek / Rutinitas', 'Jenis Kas', 'Status', 'Keterangan', 'Total', 'Sudah Cair', 'Sisa Piutang', 'Tanggal Cair', 'Catatan', 'Berkas Nota'],
+            $rows,
+            $filename,
+        );
+    }
+
+    public function exportPeriodCsv(Request $request): Response
+    {
+        $report = $this->buildPeriodReportData($request);
+        $claimOnly = filter_var($request->query('claim_only', false), FILTER_VALIDATE_BOOLEAN);
+        $source = $claimOnly ? $report['outstanding_reimbursements'] : $report['all_cash_rows'];
+
+        $rows = [];
+        foreach ($source as $item) {
+            $rows[] = [
+                $item['tx_date'],
+                self::csvSafe($item['receipt_ref'] ?? '-'),
+                self::csvSafe($item['owner_name'] ?? 'Member'),
+                self::csvSafe($item['entity_code'] ?? '-'),
+                self::csvSafe($item['parent_title'] ?? '-'),
+                $item['tx_type'],
+                $item['reimburse_status'],
+                self::csvSafe($item['item_label'] ?? ''),
+                number_format((float) $item['amount_total'], 2, '.', ''),
+                number_format((float) $item['amount_reimbursed'], 2, '.', ''),
+                number_format((float) $item['outstanding'], 2, '.', ''),
+                (int) ($item['age_days'] ?? 0),
+                self::csvSafe($item['notes'] ?? ''),
+            ];
+        }
+
+        $prefix = $claimOnly ? 'opshub_klaim_reimburse_' : 'opshub_kas_periode_';
+        $range = $report['meta']['start_date'] . '_sd_' . $report['meta']['end_date'];
+
+        return $this->buildCsvResponse(
+            ['Tanggal', 'Ref Nota', 'Anggota', 'Entitas', 'Proyek / Rutinitas', 'Jenis Kas', 'Status', 'Keterangan', 'Total', 'Sudah Cair', 'Sisa Tagihan', 'Umur (Hari)', 'Catatan'],
+            $rows,
+            $prefix . $range . '.csv',
+        );
     }
 
     public function uploadReceipt(Request $request): JsonResponse
@@ -431,30 +594,52 @@ class ReportAndBackupController extends Controller
         ]);
     }
 
+    public static function sanitizeReceiptKey(?string $rawKey): ?string
+    {
+        if ($rawKey === null || trim($rawKey) === '') {
+            return null;
+        }
+
+        $clean = basename(trim($rawKey));
+        if (str_contains($clean, '..') || !preg_match('/^[a-zA-Z0-9_.-]+\.(jpg|png|webp|pdf)$/i', $clean)) {
+            return null;
+        }
+
+        return $clean;
+    }
+
+    public static function userOwnsReceiptKey(int $userId, string $cleanKey): bool
+    {
+        if (preg_match('/^u(\d+)_/', $cleanKey, $m)) {
+            return (int) $m[1] === $userId;
+        }
+
+        $ownsCash = CashTransaction::where('user_id', $userId)
+            ->where('receipt_key', $cleanKey)
+            ->exists();
+        if ($ownsCash) {
+            return true;
+        }
+
+        return WorkLog::where('user_id', $userId)
+            ->where('attachments_json', 'like', '%' . $cleanKey . '%')
+            ->get(['attachments_json'])
+            ->contains(fn (WorkLog $wl) => collect($wl->attachments_json ?? [])->contains(
+                fn ($att) => is_array($att) && ($att['file_key'] ?? null) === $cleanKey
+            ));
+    }
+
     public function streamReceipt(string $filename): Response
     {
-        $clean = basename($filename);
-        if (!preg_match('/^[a-zA-Z0-9_.-]+\.(jpg|png|webp|pdf)$/', $clean)) {
+        $clean = self::sanitizeReceiptKey($filename);
+        if ($clean === null) {
             abort(400, 'Invalid receipt identifier.');
         }
 
         /** @var User $viewer */
         $viewer = Auth::user();
-        if (!$viewer->isSuperadmin()) {
-            $viewerId = (int) $viewer->id;
-            if (preg_match('/^u(\d+)_/', $clean, $m)) {
-                if ((int) $m[1] !== $viewerId) {
-                    abort(403, 'Akses berkas ditolak.');
-                }
-            } else {
-                $ownsCash = CashTransaction::where('user_id', $viewerId)->where('receipt_key', $clean)->exists();
-                $ownsDoc = !$ownsCash && WorkLog::where('user_id', $viewerId)
-                    ->where('attachments_json', 'like', '%' . $clean . '%')
-                    ->exists();
-                if (!$ownsCash && !$ownsDoc) {
-                    abort(403, 'Akses berkas ditolak.');
-                }
-            }
+        if (!$viewer->isSuperadmin() && !self::userOwnsReceiptKey((int) $viewer->id, $clean)) {
+            abort(403, 'Akses berkas ditolak.');
         }
 
         $disk = Storage::disk('local');
@@ -473,14 +658,16 @@ class ReportAndBackupController extends Controller
         ]);
     }
 
-    public function exportBackup(Request $request): Response
+    /**
+     * @param  array<int, int>  $userIds
+     * @return array<string, mixed>
+     */
+    private function buildBackupPayload(array $userIds, bool $isSuperadmin, int $selectedUserId, string $ownerLabel): array
     {
-        [$userIds, $isSuperadmin, $selectedUserId, $ownerLabel] = $this->resolveScope($request);
-
-        $dump = [
+        return [
             'exported_at' => now()->toIso8601String(),
             'app' => 'OpsHub Laravel Edition',
-            'version' => '3.0.0',
+            'version' => (string) config('app.version', '3.6.0'),
             'scope' => $isSuperadmin && $selectedUserId === 0 ? 'FULL_DIVISION' : 'SINGLE_USER',
             'owner_label' => $ownerLabel,
             'data' => [
@@ -542,6 +729,12 @@ class ReportAndBackupController extends Controller
                 ])->toArray(),
             ],
         ];
+    }
+
+    public function exportBackup(Request $request): Response
+    {
+        [$userIds, $isSuperadmin, $selectedUserId, $ownerLabel] = $this->resolveScope($request);
+        $dump = $this->buildBackupPayload($userIds, $isSuperadmin, $selectedUserId, $ownerLabel);
 
         $slug = Str::slug($ownerLabel ?: 'opshub', '_');
         $filename = 'opshub_backup_' . $slug . '_' . now()->format('Ymd_His') . '.json';
@@ -551,6 +744,90 @@ class ReportAndBackupController extends Controller
             'Content-Type' => 'application/json; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="' . $filename . '"',
         ]);
+    }
+
+    public function exportBackupZip(Request $request): Response
+    {
+        if (!class_exists(\ZipArchive::class)) {
+            return response()->json([
+                'ok' => false,
+                'error' => 'Ekstensi PHP ZipArchive tidak tersedia pada server ini.',
+            ], 501);
+        }
+
+        [$userIds, $isSuperadmin, $selectedUserId, $ownerLabel] = $this->resolveScope($request);
+        $dump = $this->buildBackupPayload($userIds, $isSuperadmin, $selectedUserId, $ownerLabel);
+
+        $referencedKeys = [];
+        foreach ($dump['data']['cash_transactions'] as $ct) {
+            $k = self::sanitizeReceiptKey($ct['receipt_key'] ?? null);
+            if ($k !== null) {
+                $referencedKeys[$k] = true;
+            }
+        }
+        foreach ($dump['data']['work_logs'] as $wl) {
+            $atts = is_array($wl['attachments_json'] ?? null) ? $wl['attachments_json'] : [];
+            foreach ($atts as $att) {
+                if (!is_array($att)) {
+                    continue;
+                }
+                $k = self::sanitizeReceiptKey($att['file_key'] ?? null);
+                if ($k !== null) {
+                    $referencedKeys[$k] = true;
+                }
+            }
+        }
+
+        $tmpDir = storage_path('framework/cache');
+        if (!is_dir($tmpDir)) {
+            @mkdir($tmpDir, 0755, true);
+        }
+        $tmpPath = $tmpDir . DIRECTORY_SEPARATOR . 'opshub_zip_' . Str::random(16) . '.zip';
+
+        $zip = new \ZipArchive();
+        if ($zip->open($tmpPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
+            return response()->json(['ok' => false, 'error' => 'Gagal membuat arsip backup ZIP.'], 500);
+        }
+
+        $disk = Storage::disk('local');
+        $includedFiles = 0;
+        try {
+            $json = json_encode($dump, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $zip->addFromString('backup.json', (string) $json);
+
+            foreach (array_keys($referencedKeys) as $key) {
+                $relPath = 'receipts/' . $key;
+                if ($disk->exists($relPath)) {
+                    $zip->addFromString('receipts/' . $key, $disk->get($relPath));
+                    $includedFiles++;
+                }
+            }
+            $zip->addFromString('manifest.json', (string) json_encode([
+                'app' => 'OpsHub Laravel Edition',
+                'version' => $dump['version'],
+                'exported_at' => $dump['exported_at'],
+                'receipt_files' => $includedFiles,
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+        } finally {
+            $zip->close();
+        }
+
+        $slug = Str::slug($ownerLabel ?: 'opshub', '_');
+        $filename = 'opshub_full_backup_' . $slug . '_' . now()->format('Ymd_His') . '.zip';
+
+        return response()->download($tmpPath, $filename, [
+            'Content-Type' => 'application/zip',
+            'X-Content-Type-Options' => 'nosniff',
+        ])->deleteFileAfterSend(true);
+    }
+
+    private static function remapKeyForUser(string $cleanKey, int $targetUserId): string
+    {
+        if (preg_match('/^u\d+_(.+)$/', $cleanKey, $m)) {
+            return 'u' . $targetUserId . '_' . $m[1];
+        }
+
+        return 'u' . $targetUserId . '_' . $cleanKey;
     }
 
     public function importBackup(Request $request): JsonResponse
@@ -565,15 +842,58 @@ class ReportAndBackupController extends Controller
         }
 
         $request->validate([
-            'file' => ['required', 'file', 'max:10240'],
+            'file' => ['required', 'file', 'max:51200'],
             'target_user_id' => ['nullable', 'integer'],
         ]);
 
-        $raw = file_get_contents($request->file('file')->getRealPath());
+        $uploadedFile = $request->file('file');
+        $realPath = $uploadedFile->getRealPath();
+        $ext = strtolower((string) $uploadedFile->getClientOriginalExtension());
+        $zipReceipts = [];
+        $raw = null;
+
+        if ($ext === 'zip' || (class_exists(\ZipArchive::class) && str_starts_with((string) file_get_contents($realPath, false, null, 0, 4), "PK\x03\x04"))) {
+            if (!class_exists(\ZipArchive::class)) {
+                return response()->json(['ok' => false, 'error' => 'Ekstensi PHP ZipArchive tidak tersedia untuk membaca file ZIP.'], 501);
+            }
+            $zip = new \ZipArchive();
+            if ($zip->open($realPath) !== true) {
+                return response()->json(['ok' => false, 'error' => 'Arsip ZIP backup tidak dapat dibuka atau rusak.'], 422);
+            }
+            try {
+                $raw = $zip->getFromName('backup.json');
+                if ($raw === false) {
+                    return response()->json(['ok' => false, 'error' => 'Arsip ZIP tidak berisi file backup.json.'], 422);
+                }
+                for ($i = 0; $i < $zip->numFiles; $i++) {
+                    $entryName = (string) $zip->getNameIndex($i);
+                    if (!str_starts_with($entryName, 'receipts/') || str_ends_with($entryName, '/')) {
+                        continue;
+                    }
+                    $cleanKey = self::sanitizeReceiptKey(substr($entryName, strlen('receipts/')));
+                    if ($cleanKey === null) {
+                        continue;
+                    }
+                    $stat = $zip->statIndex($i);
+                    if ($stat !== false && ($stat['size'] ?? 0) > 5 * 1024 * 1024) {
+                        continue;
+                    }
+                    $bytes = $zip->getFromIndex($i);
+                    if (is_string($bytes) && $bytes !== '') {
+                        $zipReceipts[$cleanKey] = $bytes;
+                    }
+                }
+            } finally {
+                $zip->close();
+            }
+        } else {
+            $raw = file_get_contents($realPath);
+        }
+
         $decoded = json_decode((string) $raw, true);
 
         if (!is_array($decoded) || !isset($decoded['data']) || !is_array($decoded['data'])) {
-            return response()->json(['ok' => false, 'error' => 'Format file backup JSON tidak valid.'], 422);
+            return response()->json(['ok' => false, 'error' => 'Format file backup JSON/ZIP tidak valid.'], 422);
         }
 
         $d = $decoded['data'];
@@ -588,13 +908,25 @@ class ReportAndBackupController extends Controller
         $fallbackUserId = (int) (User::where('role', 'MEMBER')->orderBy('id')->value('id') ?? $actor->id);
         $validMemberIds = User::where('role', 'MEMBER')->pluck('id')->map(fn ($id) => (int) $id)->all();
 
-        // Mode A: Restore into one specific member's silo safely with auto ID remapping
+        // Mode A: Restore into one specific member's silo safely with auto ID + receipt prefix remapping
         if ($targetUserId > 0) {
             if (!in_array($targetUserId, $validMemberIds, true)) {
                 return response()->json(['ok' => false, 'error' => 'Target user anggota tidak valid.'], 422);
             }
 
-            $counts = DB::transaction(function () use ($d, $targetUserId) {
+            $receiptRemap = [];
+            $remapKey = function (?string $orig) use ($targetUserId, &$receiptRemap): ?string {
+                $clean = self::sanitizeReceiptKey($orig);
+                if ($clean === null) {
+                    return null;
+                }
+                $dest = self::remapKeyForUser($clean, $targetUserId);
+                $receiptRemap[$clean] = $dest;
+
+                return $dest;
+            };
+
+            $counts = DB::transaction(function () use ($d, $targetUserId, $remapKey) {
                 DB::table('cash_transactions')->where('user_id', $targetUserId)->delete();
                 DB::table('work_logs')->where('user_id', $targetUserId)->delete();
                 DB::table('next_plans')->where('user_id', $targetUserId)->delete();
@@ -655,6 +987,7 @@ class ReportAndBackupController extends Controller
                     $reportMap[(int) $row['id']] = $newId;
                 }
 
+                $pendingCompletedLogMap = [];
                 foreach ($d['next_plans'] as $row) {
                     $mappedParent = $parentMap[(int) $row['parent_id']] ?? null;
                     if (!$mappedParent) {
@@ -672,6 +1005,9 @@ class ReportAndBackupController extends Controller
                         'updated_at' => $row['updated_at'] ?? $now,
                     ]);
                     $planMap[(int) $row['id']] = $newId;
+                    if (!empty($row['completed_log_id'])) {
+                        $pendingCompletedLogMap[$newId] = (int) $row['completed_log_id'];
+                    }
                 }
 
                 foreach ($d['work_logs'] as $row) {
@@ -680,6 +1016,26 @@ class ReportAndBackupController extends Controller
                     if (!$mappedReport || !$mappedParent) {
                         continue;
                     }
+
+                    $rawAtts = $row['attachments_json'] ?? null;
+                    if (is_string($rawAtts)) {
+                        $rawAtts = json_decode($rawAtts, true);
+                    }
+                    $remappedAtts = null;
+                    if (is_array($rawAtts) && !empty($rawAtts)) {
+                        $remappedAtts = [];
+                        foreach ($rawAtts as $att) {
+                            if (!is_array($att) || empty($att['file_key'])) {
+                                continue;
+                            }
+                            $destKey = $remapKey((string) $att['file_key']);
+                            if ($destKey !== null) {
+                                $att['file_key'] = $destKey;
+                                $remappedAtts[] = $att;
+                            }
+                        }
+                    }
+
                     $newId = DB::table('work_logs')->insertGetId([
                         'user_id' => $targetUserId,
                         'daily_report_id' => $mappedReport,
@@ -690,8 +1046,8 @@ class ReportAndBackupController extends Controller
                         'output_summary' => $row['output_summary'] ?? null,
                         'progress_before' => isset($row['progress_before']) && $row['progress_before'] !== null ? (int) $row['progress_before'] : null,
                         'progress_after' => isset($row['progress_after']) && $row['progress_after'] !== null ? (int) $row['progress_after'] : null,
-                        'attachments_json' => isset($row['attachments_json'])
-                            ? (is_string($row['attachments_json']) ? $row['attachments_json'] : json_encode($row['attachments_json'], JSON_UNESCAPED_UNICODE))
+                        'attachments_json' => !empty($remappedAtts)
+                            ? json_encode($remappedAtts, JSON_UNESCAPED_UNICODE)
                             : null,
                         'external_link' => $row['external_link'] ?? null,
                         'from_plan_id' => !empty($row['from_plan_id']) ? ($planMap[(int) $row['from_plan_id']] ?? null) : null,
@@ -701,11 +1057,20 @@ class ReportAndBackupController extends Controller
                     $logMap[(int) $row['id']] = $newId;
                 }
 
+                foreach ($pendingCompletedLogMap as $newPlanId => $oldLogId) {
+                    if (isset($logMap[$oldLogId])) {
+                        DB::table('next_plans')
+                            ->where('id', $newPlanId)
+                            ->update(['completed_log_id' => $logMap[$oldLogId]]);
+                    }
+                }
+
                 foreach ($d['cash_transactions'] as $row) {
                     $mappedParent = $parentMap[(int) $row['parent_id']] ?? null;
                     if (!$mappedParent) {
                         continue;
                     }
+                    $remappedReceipt = !empty($row['receipt_key']) ? $remapKey((string) $row['receipt_key']) : null;
                     DB::table('cash_transactions')->insert([
                         'user_id' => $targetUserId,
                         'work_log_id' => !empty($row['work_log_id']) ? ($logMap[(int) $row['work_log_id']] ?? null) : null,
@@ -716,7 +1081,7 @@ class ReportAndBackupController extends Controller
                         'amount_total' => (float) ($row['amount_total'] ?? 0),
                         'amount_reimbursed' => (float) ($row['amount_reimbursed'] ?? 0),
                         'reimbursed_date' => !empty($row['reimbursed_date']) ? substr((string) $row['reimbursed_date'], 0, 10) : null,
-                        'receipt_key' => $row['receipt_key'] ?? null,
+                        'receipt_key' => $remappedReceipt,
                         'notes' => $row['notes'] ?? null,
                         'created_at' => $row['created_at'] ?? $now,
                         'updated_at' => $row['updated_at'] ?? $now,
@@ -730,6 +1095,15 @@ class ReportAndBackupController extends Controller
                     'cash' => count($d['cash_transactions']),
                 ];
             });
+
+            $restoredFiles = 0;
+            $disk = Storage::disk('local');
+            foreach ($zipReceipts as $origKey => $bytes) {
+                $destKey = $receiptRemap[$origKey] ?? self::remapKeyForUser($origKey, $targetUserId);
+                $disk->put('receipts/' . $destKey, $bytes);
+                $restoredFiles++;
+            }
+            $counts['receipt_files'] = $restoredFiles;
 
             return response()->json(['ok' => true, 'restored' => $counts]);
         }
@@ -856,9 +1230,132 @@ class ReportAndBackupController extends Controller
             ];
         });
 
+        $restoredFiles = 0;
+        $disk = Storage::disk('local');
+        foreach ($zipReceipts as $cleanKey => $bytes) {
+            $disk->put('receipts/' . $cleanKey, $bytes);
+            $restoredFiles++;
+        }
+        $counts['receipt_files'] = $restoredFiles;
+
         return response()->json([
             'ok' => true,
             'restored' => $counts,
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function scanOrphanReceipts(int $minAgeHours): array
+    {
+        $referenced = [];
+        foreach (CashTransaction::whereNotNull('receipt_key')->pluck('receipt_key') as $rk) {
+            $clean = self::sanitizeReceiptKey((string) $rk);
+            if ($clean !== null) {
+                $referenced[$clean] = true;
+            }
+        }
+        foreach (WorkLog::whereNotNull('attachments_json')->get(['attachments_json']) as $wl) {
+            $atts = is_array($wl->attachments_json) ? $wl->attachments_json : [];
+            foreach ($atts as $att) {
+                if (!is_array($att) || empty($att['file_key'])) {
+                    continue;
+                }
+                $clean = self::sanitizeReceiptKey((string) $att['file_key']);
+                if ($clean !== null) {
+                    $referenced[$clean] = true;
+                }
+            }
+        }
+
+        $disk = Storage::disk('local');
+        $cutoff = now()->subHours($minAgeHours)->getTimestamp();
+        $totalFiles = 0;
+        $totalBytes = 0;
+        $orphanCount = 0;
+        $orphanBytes = 0;
+        $eligiblePaths = [];
+        $eligibleBytes = 0;
+
+        foreach ($disk->files('receipts') as $relPath) {
+            $name = basename($relPath);
+            if ($name === '.gitignore' || str_starts_with($name, '.')) {
+                continue;
+            }
+            $size = (int) $disk->size($relPath);
+            $mtime = (int) $disk->lastModified($relPath);
+            $totalFiles++;
+            $totalBytes += $size;
+
+            if (!isset($referenced[$name])) {
+                $orphanCount++;
+                $orphanBytes += $size;
+                if ($minAgeHours === 0 || $mtime <= $cutoff) {
+                    $eligiblePaths[] = $relPath;
+                    $eligibleBytes += $size;
+                }
+            }
+        }
+
+        return [
+            'min_age_hours' => $minAgeHours,
+            'total_files' => $totalFiles,
+            'total_bytes' => $totalBytes,
+            'referenced_files' => count($referenced),
+            'orphan_count' => $orphanCount,
+            'orphan_bytes' => $orphanBytes,
+            'eligible_count' => count($eligiblePaths),
+            'eligible_bytes' => $eligibleBytes,
+            'eligible_paths' => $eligiblePaths,
+        ];
+    }
+
+    public function auditOrphanReceipts(Request $request): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = Auth::user();
+        if (!$actor->isSuperadmin()) {
+            return response()->json(['ok' => false, 'error' => 'Akses khusus Superadmin.'], 403);
+        }
+
+        $minAgeHours = max(0, min(720, (int) $request->query('min_age_hours', 24)));
+        $scan = $this->scanOrphanReceipts($minAgeHours);
+        unset($scan['eligible_paths']);
+
+        return response()->json(['ok' => true] + $scan);
+    }
+
+    public function sweepOrphanReceipts(Request $request): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = Auth::user();
+        if (!$actor->isSuperadmin()) {
+            return response()->json(['ok' => false, 'error' => 'Akses khusus Superadmin.'], 403);
+        }
+
+        $data = $request->validate([
+            'min_age_hours' => ['nullable', 'integer', 'min:0', 'max:720'],
+        ]);
+        $minAgeHours = (int) ($data['min_age_hours'] ?? 24);
+        $scan = $this->scanOrphanReceipts($minAgeHours);
+        $disk = Storage::disk('local');
+
+        $deleted = 0;
+        $freed = 0;
+        foreach ($scan['eligible_paths'] as $path) {
+            $sz = $disk->exists($path) ? (int) $disk->size($path) : 0;
+            if ($disk->delete($path)) {
+                $deleted++;
+                $freed += $sz;
+            }
+        }
+
+        return response()->json([
+            'ok' => true,
+            'deleted_count' => $deleted,
+            'freed_bytes' => $freed,
+            'remaining_orphans' => max(0, $scan['orphan_count'] - $deleted),
         ]);
     }
 

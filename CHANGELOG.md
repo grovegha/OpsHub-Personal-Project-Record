@@ -5,6 +5,39 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [3.6.0] - 2026-12-21
+
+### Added
+- **Daily Speed & Navigation (`v3.5` Productivity Layer)**:
+  - URL hash / browser history routing (`#dashboard`, `#daily/YYYY-MM-DD`, `#reports`, `#cashflow`, `#configuration`, `#settings`) and Global Command Palette (`Ctrl+K`) plus `Ctrl+Enter` form submission.
+  - Interactive Dashboard cards (click active projects for Project Timeline & quick `+ Log`; duplicate recent/daily logs for routines; 1-click `+1 Hr` plan reschedule).
+  - Full `NextPlan` edit & reschedule (`/opshub-api/plans/save`, `/opshub-api/plans/reschedule`), `CashTransaction` edit (`/opshub-api/cashflow/save`), and multi-select **Batch Settle Reimburse** (`/opshub-api/cashflow/settle-batch`).
+  - Global Work Log Search & Project Detail Timeline (`/opshub-api/logs/search`) and live Search/Entity/Status/Mode filters on Configuration Work Parents.
+  - Report Archive **Custom Date Range**, 1-click **Copy Plain-Text / WhatsApp Summary**, and Excel-ready UTF-8 BOM **CSV Export** (`/opshub-api/cashflow/export-csv`, `/opshub-api/reports/export-csv`) with formula-injection neutralization.
+  - Custom accessible confirmation dialog (`#dialog-confirm`) replacing native `alert()`/`confirm()`/`prompt()`, plus `Esc` and backdrop-click closing for modals.
+- **Smart AI, Full ZIP Backup & Resilient PWA (`v3.6` Smart & Resilient Layer)**:
+  - Multi-provider AI adapter (`App\Services\OpsHubAiClient`) supporting `openai`, `gemini`, and `openai_compatible` via `.env`.
+  - **AI Receipt OCR** (`/opshub-api/receipts/ocr`) for auto-extracting merchant label, amount, date, and reference notes from uploaded receipt images.
+  - **AI Executive Report Summary** (`/opshub-api/reports/ai-summary`) generating structured highlights, follow-ups, financial notes, and ready-to-send WhatsApp updates.
+  - **Full ZIP Backup & Restore** (`/opshub-api/backup/export-zip`, unified `.zip`/`.json` import) bundling `backup.json` + private receipt/evidence files with Zip Slip protection and Mode A per-user filename prefix remapping.
+  - Superadmin **Orphan Storage Audit & Sweeper** (`/opshub-api/storage/orphans`, `/opshub-api/storage/orphans/sweep`) safely pruning unreferenced files older than 24 hours.
+  - Native ES Module frontend architecture (`public/assets/js/{core,dashboard,daily,reports,cashflow,admin}.js`), offline-capable HTML shell caching in `public/sw.js`, and live offline status banner.
+
+### Fixed
+- Preserve existing `CashTransaction` IDs and `reimbursed_date` values via in-place sync when editing work logs, instead of deleting and recreating linked rows.
+- Recalculate `WorkParent.progress_pct` and `status` from the chronologically latest work log across edits, backdated entries, parent switches, and deletions; reopen linked `NextPlan` items when their completing log is deleted.
+- Remap `next_plans.completed_log_id` after single-user silo backup restores (`importBackup` Mode A).
+- Eliminate N+1 `WorkParent::find()` queries in `getPeriodReport()` and consolidate `bootstrap()` cash KPI aggregates into a single grouped SQL query.
+
+### Security
+- Enforce receipt and attachment ownership validation (`sanitizeReceiptKey` + `userOwnsReceiptKey`) on work log and cash transaction saves, and harden legacy non-prefixed attachment checks in `streamReceipt()`.
+- Scope login brute-force throttling by `username|ip` alongside an IP cap, and verify credentials before returning deactivated-account responses to prevent username enumeration.
+
+### Changed
+- Centralize application version in `config/app.php` (`3.6.0`) for backup metadata and PWA cache-busting (`opshub.blade.php`, `sw.js`).
+
+---
+
 ## [3.3.0] - Unreleased
 
 ### Added

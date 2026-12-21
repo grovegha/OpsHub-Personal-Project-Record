@@ -1,8 +1,15 @@
-const CACHE_NAME = 'opshub-laravel-v3.3.0-rc';
+const CACHE_NAME = 'opshub-laravel-v3.6.0';
 const SHELL_ASSETS = [
-  './manifest.json?v=3.3.0-rc',
-  './assets/styles.css?v=3.3.0-rc',
-  './assets/app.js?v=3.3.0-rc',
+  './',
+  './manifest.json?v=3.6.0',
+  './assets/styles.css?v=3.6.0',
+  './assets/app.js?v=3.6.0',
+  './assets/js/core.js?v=3.6.0',
+  './assets/js/dashboard.js?v=3.6.0',
+  './assets/js/daily.js?v=3.6.0',
+  './assets/js/reports.js?v=3.6.0',
+  './assets/js/cashflow.js?v=3.6.0',
+  './assets/js/admin.js?v=3.6.0',
   './favicon.ico',
   './assets/brand/opshub-favicon.svg',
   './assets/brand/opshub-icon-dark.svg',
@@ -13,7 +20,7 @@ const SHELL_ASSETS = [
   './assets/brand/opshub-apple-touch.png',
   './assets/brand/opshub-pwa-192.png',
   './assets/brand/opshub-pwa-512.png',
-  './assets/brand/opshub-pwa-maskable-512.png'
+  './assets/brand/opshub-pwa-maskable-512.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -37,7 +44,36 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET' || url.pathname.includes('/opshub-api/')) {
     return;
   }
-  event.respondWith(
-    fetch(event.request).catch(() => caches.match(event.request))
-  );
+
+  // Network-first for HTML navigations so fresh CSRF tokens & shell updates load online, with offline fallback.
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request)
+        .then((res) => {
+          if (res.ok && res.type === 'basic') {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('./', copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match('./'))
+    );
+    return;
+  }
+
+  // Cache-first for versioned static assets in same-origin scope.
+  if (url.origin === self.location.origin) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetch(event.request).then((res) => {
+          if (res.ok && res.type === 'basic') {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
+          }
+          return res;
+        });
+      })
+    );
+  }
 });
