@@ -13,7 +13,7 @@ import {
   ownerBadgeHtml,
   api,
   renderProgressBarHtml,
-} from './core.js?v=3.6.0';
+} from './core.js?v=3.6.1';
 
 let lastOrphanAudit = null;
 
@@ -63,7 +63,7 @@ export function renderMasterTables() {
                     <span class="badge badge-entity" style="background:${esc(p.entity_color)}">${esc(p.entity_code)}</span>
                   </td>
                   <td class="mobile-row-title">
-                    <button type="button" class="link-plain" data-open-parent-timeline="${p.id}" style="background:none;border:0;padding:0;color:var(--text);font:inherit;font-weight:700;text-align:left;cursor:pointer;text-decoration:underline;text-underline-offset:2px;">${esc(p.title)}</button>
+                    <button type="button" class="link-plain" data-open-parent-timeline="${p.id}" style="background:none;border:0;padding:0;color:var(--text);font:inherit;font-weight:600;text-align:left;cursor:pointer;">${esc(p.title)}</button>
                     ${p.description ? `<div style="font-size:11.5px;color:var(--text-muted);">${esc(p.description)}</div>` : ''}
                   </td>
                   <td><span class="badge badge-role">${esc(p.role_tag)}</span></td>

@@ -5,6 +5,17 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [3.6.1] - 2026-12-28
+
+### Changed
+- **Authentic shadcn/ui (`base-nova` Neutral/Zinc) UI Refresh**:
+  - Replaced noisy dot-grid/architectural backgrounds and heavy solid accent borders with a calm OKLCH neutral canvas (`Light` and zero-blue `Dark`) and floating `16px`-radius elevated cards with delicate hairline borders.
+  - Added the inverted Hero KPI card (`Log Hari Ini`), Geist typography with offline system fallback, cleaner sentence-case sidebar/table headers without numbered Swiss prefixes, circular card action icons, pill search bar (`Ctrl+K`) and pill controls/badges, hairline `divide-y` feed rows, soft-tinted destructive buttons, and frosted-backdrop shadcn modal footers while preserving 100% of A4 print styles and mobile ergonomics.
+  - Added custom zero-dependency shadcn/ui Calendar Date Picker (with month/year switcher and monochrome selection), Select Dropdown (with checkmarks & keyboard navigation), and Time Picker popovers replacing native browser controls across all views and modals.
+  - Bumped PWA cache and static asset version to `v3.6.1`.
+
+---
+
 ## [3.6.0] - 2026-12-21
 
 ### Added

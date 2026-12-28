@@ -6,10 +6,13 @@
   <meta name="theme-color" content="#09090b" />
   <meta name="csrf-token" content="{{ csrf_token() }}" />
   <title>OpsHub</title>
-  <link rel="manifest" href="./manifest.json?v={{ config('app.version', '3.6.0') }}" />
+  <link rel="manifest" href="./manifest.json?v={{ config('app.version', '3.6.1') }}" />
   <link rel="icon" href="./favicon.ico" sizes="16x16 32x32 48x48" />
   <link rel="icon" type="image/svg+xml" href="./assets/brand/opshub-favicon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/brand/opshub-apple-touch.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" />
   <script>
     (function() {
       try {
@@ -22,7 +25,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./assets/styles.css?v={{ config('app.version', '3.6.0') }}" />
+  <link rel="stylesheet" href="./assets/styles.css?v={{ config('app.version', '3.6.1') }}" />
 </head>
 <body>
 
@@ -110,23 +113,23 @@
 
         <div class="sidebar-nav-scroll">
           <div>
-            <div class="nav-group-label"><span class="nav-group-num">01</span> WORKSPACE</div>
+            <div class="nav-group-label">Workspace</div>
             <ul class="nav-list">
               <li>
                 <button class="nav-btn active" data-view="dashboard" title="Dashboard">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
                   <span>Dashboard</span>
                 </button>
               </li>
               <li>
                 <button class="nav-btn" data-view="daily" title="Daily Report">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
                   <span>Daily Report</span>
                 </button>
               </li>
               <li>
                 <button class="nav-btn" data-view="reports" title="Report Archive">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>
                   <span>Report Archive</span>
                 </button>
               </li>
@@ -134,11 +137,11 @@
           </div>
 
           <div>
-            <div class="nav-group-label"><span class="nav-group-num">02</span> FINANCE</div>
+            <div class="nav-group-label">Finance</div>
             <ul class="nav-list">
               <li>
                 <button class="nav-btn" data-view="cashflow" title="Cashflow">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
                   <span>Cashflow</span>
                 </button>
               </li>
@@ -146,17 +149,17 @@
           </div>
 
           <div>
-            <div class="nav-group-label"><span class="nav-group-num">03</span> SYSTEM</div>
+            <div class="nav-group-label">System</div>
             <ul class="nav-list">
               <li>
                 <button class="nav-btn" data-view="configuration" title="Configuration">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
                   <span>Configuration</span>
                 </button>
               </li>
               <li>
                 <button class="nav-btn" data-view="settings" title="Settings">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                   <span>Settings</span>
                 </button>
               </li>
@@ -191,10 +194,10 @@
         <div id="sa-monitor-bar" class="sa-monitor-bar no-print hidden">
           <div class="sa-monitor-left">
             <span class="sa-dot"></span>
-            <strong>MODE PEMANTAUAN DIVISI (READ-ONLY)</strong>
+            <span>Mode Pemantauan Divisi (Read-Only)</span>
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
-            <span style="font-size:12px;color:#a1a1aa;">Ruang Kerja:</span>
+            <span style="font-size:12.5px;color:var(--text-muted);">Ruang Kerja</span>
             <select id="sa-member-filter" class="sa-monitor-select"></select>
           </div>
         </div>
@@ -205,23 +208,30 @@
         <section id="view-dashboard" class="view-section">
           <div class="page-header no-print">
             <div>
-              <div class="page-kicker" id="dash-kicker">01 / WORKSPACE</div>
               <h1 class="page-title" id="dash-title">Dashboard</h1>
+              <div class="page-kicker" id="dash-kicker"></div>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-outline" id="btn-open-palette" title="Pencarian & Perintah Cepat (Ctrl+K)">Cari Cepat <kbd class="kbd-chip">Ctrl+K</kbd></button>
-              <button type="button" class="btn btn-outline" id="btn-dash-to-reports">Buka Report Archive</button>
-              <button type="button" class="btn btn-primary write-only" id="btn-dash-to-daily">+ Catat Pekerjaan</button>
+            <div class="header-actions">
+              <button type="button" class="search-pill-trigger" id="btn-open-palette" title="Pencarian & Perintah Cepat (Ctrl+K)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <span>Cari...</span>
+                <kbd class="kbd-chip">Ctrl+K</kbd>
+              </button>
+              <button type="button" class="btn btn-outline btn-pill" id="btn-dash-to-reports">Report Archive</button>
+              <button type="button" class="btn btn-primary btn-pill write-only" id="btn-dash-to-daily">+ Catat Pekerjaan</button>
             </div>
           </div>
 
           <div class="kpi-grid">
-            <div class="kpi-card">
+            <div class="kpi-card kpi-card-hero">
               <div class="kpi-head">
                 <span class="kpi-label">Log Hari Ini</span>
               </div>
               <div class="kpi-val" id="kpi-today-logs">0</div>
-              <div class="kpi-sub" id="kpi-month-logs">0 log bulan ini</div>
+              <div class="kpi-sub">
+                <svg class="kpi-trend-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+                <span id="kpi-month-logs">0 log bulan ini</span>
+              </div>
             </div>
             <div class="kpi-card">
               <div class="kpi-head">
@@ -249,7 +259,7 @@
           <!-- Superadmin Division Matrix -->
           <div id="dash-division-matrix-card" class="card hidden">
             <div class="card-header">
-              <h2 class="card-title">Matriks Produktivitas & Arus Kas Anggota Divisi</h2>
+              <h2 class="card-title">Matriks Anggota Divisi</h2>
             </div>
             <div id="dash-division-matrix-table"></div>
           </div>
@@ -258,8 +268,10 @@
             <!-- Due / Carryover Plans -->
             <div class="card">
               <div class="card-header">
-                <h2 class="card-title">Perlu ditindaklanjuti (<span id="kpi-due-plans">0</span>)</h2>
-                <button type="button" class="btn btn-sm btn-outline" id="btn-dash-to-plans">Buka Harian</button>
+                <h2 class="card-title">Perlu ditindaklanjuti <span id="kpi-due-plans" class="title-count-pill">0</span></h2>
+                <button type="button" class="card-action-icon" id="btn-dash-to-plans" title="Buka Daily Report" aria-label="Buka Daily Report">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+                </button>
               </div>
               <div id="dash-due-plans"></div>
             </div>
@@ -268,7 +280,9 @@
             <div class="card">
               <div class="card-header">
                 <h2 class="card-title">Progres proyek aktif</h2>
-                <button type="button" class="btn btn-sm btn-outline" id="btn-dash-to-config">Kelola</button>
+                <button type="button" class="card-action-icon" id="btn-dash-to-config" title="Kelola Proyek" aria-label="Kelola Proyek">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+                </button>
               </div>
               <div id="dash-active-projects"></div>
             </div>
@@ -278,7 +292,7 @@
             <!-- Recent Work Logs -->
             <div class="card">
               <div class="card-header">
-                <h2 class="card-title">Aktivitas Terbaru</h2>
+                <h2 class="card-title">Aktivitas terbaru</h2>
               </div>
               <div id="dash-recent-logs"></div>
             </div>
@@ -286,8 +300,10 @@
             <!-- Recent Cashflow -->
             <div class="card">
               <div class="card-header">
-                <h2 class="card-title">Mutasi Kas & Reimburse Terbaru</h2>
-                <button type="button" class="btn btn-sm btn-outline" id="btn-dash-to-cash">Buku Kas</button>
+                <h2 class="card-title">Mutasi kas terbaru</h2>
+                <button type="button" class="card-action-icon" id="btn-dash-to-cash" title="Buka Buku Kas" aria-label="Buka Buku Kas">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+                </button>
               </div>
               <div id="dash-recent-cash"></div>
             </div>
@@ -300,14 +316,14 @@
         <section id="view-daily" class="view-section hidden">
           <div class="page-header no-print">
             <div>
-              <div class="page-kicker">01 / WORKSPACE</div>
               <h1 class="page-title">Daily Report</h1>
+              <div class="page-kicker">Catatan kerja harian dan rencana lanjutan</div>
             </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm btn-outline" id="btn-open-log-search">Cari Log</button>
-              <button type="button" class="btn btn-sm btn-outline" id="btn-prev-day">Sebelumnya</button>
-              <button type="button" class="btn btn-sm btn-primary" id="btn-today">Hari Ini</button>
-              <button type="button" class="btn btn-sm btn-outline" id="btn-next-day">Berikutnya</button>
+            <div class="header-actions">
+              <button type="button" class="btn btn-sm btn-outline btn-pill" id="btn-open-log-search">Cari Log</button>
+              <button type="button" class="btn btn-sm btn-outline btn-pill" id="btn-prev-day">Sebelumnya</button>
+              <button type="button" class="btn btn-sm btn-primary btn-pill" id="btn-today">Hari Ini</button>
+              <button type="button" class="btn btn-sm btn-outline btn-pill" id="btn-next-day">Berikutnya</button>
             </div>
           </div>
 
@@ -518,7 +534,7 @@
           <!-- Recorded Logs -->
           <div class="card">
             <div class="card-header">
-              <h2 class="card-title">Kronologi Pekerjaan (<span id="label-logs-date"></span>)</h2>
+              <h2 class="card-title">Kronologi Pekerjaan <span id="label-logs-date" class="title-count-pill"></span></h2>
             </div>
             <div id="daily-logs-list"></div>
           </div>
@@ -559,16 +575,16 @@
         <section id="view-reports" class="view-section hidden">
           <div class="page-header no-print">
             <div>
-              <div class="page-kicker">01 / WORKSPACE</div>
               <h1 class="page-title">Report Archive</h1>
+              <div class="page-kicker">Rekap berkala, ringkasan teks, dan ekspor A4</div>
             </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" id="btn-copy-report-text" class="btn btn-outline" disabled>Salin Ringkasan</button>
-              <button type="button" id="btn-export-report-csv" class="btn btn-outline" disabled>Export CSV</button>
+            <div class="header-actions">
+              <button type="button" id="btn-copy-report-text" class="btn btn-outline btn-pill" disabled>Salin Ringkasan</button>
+              <button type="button" id="btn-export-report-csv" class="btn btn-outline btn-pill" disabled>Export CSV</button>
               @if (\App\Services\OpsHubAiClient::isConfigured())
-                <button type="button" id="btn-ai-report-summary" class="btn btn-outline" disabled>Ringkasan AI</button>
+                <button type="button" id="btn-ai-report-summary" class="btn btn-outline btn-pill" disabled>Ringkasan AI</button>
               @endif
-              <button type="button" id="btn-print-report" class="btn btn-primary" disabled>Cetak / Simpan PDF</button>
+              <button type="button" id="btn-print-report" class="btn btn-primary btn-pill" disabled>Cetak / Simpan PDF</button>
             </div>
           </div>
 
@@ -635,12 +651,12 @@
         <section id="view-cashflow" class="view-section hidden">
           <div class="page-header no-print">
             <div>
-              <div class="page-kicker">02 / FINANCE</div>
               <h1 class="page-title">Cashflow</h1>
+              <div class="page-kicker">Buku kas, reimburse, dan posisi uang muka</div>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" id="btn-export-cash-csv" class="btn btn-outline">Export CSV</button>
-              <button type="button" id="btn-open-standalone-cash" class="btn btn-primary write-only">+ Catat Transaksi Kas</button>
+            <div class="header-actions">
+              <button type="button" id="btn-export-cash-csv" class="btn btn-outline btn-pill">Export CSV</button>
+              <button type="button" id="btn-open-standalone-cash" class="btn btn-primary btn-pill write-only">+ Catat Transaksi</button>
             </div>
           </div>
 
@@ -712,8 +728,8 @@
         <section id="view-configuration" class="view-section hidden">
           <div class="page-header no-print">
             <div>
-              <div class="page-kicker">03 / SYSTEM</div>
               <h1 class="page-title">Configuration</h1>
+              <div class="page-kicker">Kelola proyek, rutinitas, dan daftar entitas</div>
             </div>
           </div>
 
@@ -857,13 +873,13 @@
         <section id="view-settings" class="view-section hidden">
           <div class="page-header no-print">
             <div>
-              <div class="page-kicker">03 / SYSTEM</div>
               <h1 class="page-title">Settings</h1>
+              <div class="page-kicker">Profil akun, tema, backup ZIP, dan manajemen sesi</div>
             </div>
           </div>
 
           <!-- One-Time Superadmin Provisioning Card (Visible only to User #1 when no Superadmin exists) -->
-          <div id="claim-superadmin-card" class="card hidden" style="border-top:3px solid var(--swiss-red);">
+          <div id="claim-superadmin-card" class="card hidden">
             <div class="card-header">
               <h2 class="card-title">Inisialisasi Akun Superadmin Divisi (Satu Kali)</h2>
             </div>
@@ -1032,7 +1048,7 @@
   </div>
 
   <!-- MODAL UPDATE PENCAIRAN REIMBURSE -->
-  <div id="modal-settle" class="modal-backdrop hidden">
+  <div id="modal-settle" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Update Pencairan Reimburse">
     <div class="modal-card">
       <h3 style="font-size:15.5px;font-weight:700;margin-bottom:4px;">Update Pencairan Reimburse</h3>
       <p id="settle-item-title" style="font-size:12.5px;color:var(--text-muted);margin-bottom:14px;"></p>
@@ -1059,7 +1075,7 @@
           <label class="field-label">Catatan</label>
           <input type="text" id="settle-notes" placeholder="Referensi transfer (opsional)" />
         </div>
-        <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <div class="modal-footer-bar">
           <button type="button" id="btn-close-settle" class="btn btn-outline">Batal</button>
           <button type="submit" class="btn btn-primary">Simpan</button>
         </div>
@@ -1068,9 +1084,9 @@
   </div>
 
   <!-- MODAL TRANSAKSI KAS MANDIRI (TAMBAH & EDIT) -->
-  <div id="modal-standalone-cash" class="modal-backdrop hidden">
+  <div id="modal-standalone-cash" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="sc-modal-title">
     <div class="modal-card">
-      <h3 id="sc-modal-title" style="font-size:15.5px;font-weight:700;margin-bottom:14px;">Catat Transaksi Kas Mandiri</h3>
+      <h3 id="sc-modal-title" style="font-size:16px;font-weight:600;letter-spacing:-0.015em;margin-bottom:14px;">Catat Transaksi Kas Mandiri</h3>
       <form id="standalone-cash-form">
         <input type="hidden" id="sc-id" value="" />
         <input type="hidden" id="sc-reimbursed-date" value="" />
@@ -1118,7 +1134,7 @@
           <label class="field-label">Catatan</label>
           <input type="text" id="sc-notes" placeholder="Opsional" />
         </div>
-        <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <div class="modal-footer-bar">
           <button type="button" id="btn-close-sc" class="btn btn-outline">Batal</button>
           <button type="submit" id="btn-submit-sc" class="btn btn-primary">Simpan</button>
         </div>
@@ -1127,10 +1143,10 @@
   </div>
 
   <!-- MODAL PENCAIRAN MASSAL REIMBURSE -->
-  <div id="modal-batch-settle" class="modal-backdrop hidden">
+  <div id="modal-batch-settle" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Lunasi Reimburse Massal">
     <div class="modal-card">
-      <h3 style="font-size:15.5px;font-weight:700;margin-bottom:4px;">Lunasi Reimburse Massal</h3>
-      <p id="batch-settle-desc" style="font-size:12.5px;color:var(--text-muted);margin-bottom:14px;"></p>
+      <h3 style="font-size:16px;font-weight:600;letter-spacing:-0.015em;margin-bottom:4px;">Lunasi Reimburse Massal</h3>
+      <p id="batch-settle-desc" style="font-size:13px;color:var(--text-muted);margin-bottom:14px;"></p>
       <form id="batch-settle-form">
         <div style="margin-bottom:12px;">
           <label class="field-label">Tanggal Pencairan</label>
@@ -1140,7 +1156,7 @@
           <label class="field-label">Referensi Transfer / Catatan (Opsional)</label>
           <input type="text" id="batch-settle-notes" maxlength="200" placeholder="Misal: Transfer BCA Batch #12" />
         </div>
-        <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <div class="modal-footer-bar">
           <button type="button" id="btn-close-batch-settle" class="btn btn-outline">Batal</button>
           <button type="submit" class="btn btn-primary">Lunasi Semua Terpilih</button>
         </div>
@@ -1219,6 +1235,6 @@
 
   <div id="toast" class="toast hidden" role="status"></div>
 
-  <script type="module" src="./assets/app.js?v={{ config('app.version', '3.6.0') }}"></script>
+  <script type="module" src="./assets/app.js?v={{ config('app.version', '3.6.1') }}"></script>
 </body>
 </html>

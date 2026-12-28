@@ -19,7 +19,7 @@ import {
   receiptUrl,
   statusBadgeHtml,
   renderProgressBarHtml,
-} from './core.js?v=3.6.0';
+} from './core.js?v=3.6.1';
 
 export const projectFieldIds = ['log-parent-select', 'plan-parent-select', 'sc-parent'];
 const workLogDraftFields = [
@@ -628,7 +628,7 @@ function renderDailyLogsList(logs) {
       const cashHtml = (lg.cash_entries || [])
         .map(
           (ce) => `
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 10px;background:var(--surface-subtle);border:1px solid var(--border);border-radius:6px;margin-top:6px;font-size:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;background:var(--surface);border:1px solid var(--border);border-radius:10px;margin-top:8px;font-size:12.5px;">
             <div>
               ${statusBadgeHtml(ce.reimburse_status, ce.tx_type)}
               <strong style="margin-left:6px;">${esc(ce.item_label)}</strong>
@@ -652,7 +652,7 @@ function renderDailyLogsList(logs) {
           <div class="log-meta">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
               ${ownerBadgeHtml(lg.owner_name)}
-              <span style="font-family:var(--font-mono);font-weight:700;background:var(--primary);color:var(--on-primary);padding:2px 7px;border-radius:4px;font-size:11.5px;">${esc((lg.log_time || '').slice(0, 5))}</span>
+              <span style="font-family:var(--font-mono);font-weight:600;background:var(--primary);color:var(--on-primary);padding:2px 9px;border-radius:9999px;font-size:11.5px;">${esc((lg.log_time || '').slice(0, 5))}</span>
               <span class="badge badge-entity" style="background:${esc(lg.entity_color)}">${esc(lg.entity_code)}</span>
               <span class="badge badge-role">${esc(lg.role_tag)}</span>
               <strong style="font-size:13.5px;">${esc(lg.parent_title)}</strong>

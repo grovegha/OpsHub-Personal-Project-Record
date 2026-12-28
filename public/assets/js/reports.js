@@ -13,7 +13,7 @@ import {
   statusBadgeHtml,
   renderProgressBarHtml,
   copyToClipboard,
-} from './core.js?v=3.6.0';
+} from './core.js?v=3.6.1';
 
 let reportRequest = 0;
 let printingReport = false;
@@ -664,13 +664,13 @@ export function renderPeriodReportDom() {
       : '';
 
   out.innerHTML = `
-    <div class="card report-cover" style="border-top:3px solid var(--primary);">
+    <div class="card report-cover">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
         <div class="report-heading">
           <img class="report-brand-mark" src="./assets/brand/opshub-mark-mono.svg" width="28" height="28" alt="OpsHub" />
           <div>
-            <div style="font-family:var(--font-mono);font-size:11px;font-weight:700;text-transform:uppercase;color:var(--text-light);">${esc(scopeLabel)}</div>
-            <h2 style="font-size:19px;font-weight:800;letter-spacing:-0.02em;margin-top:2px;">${esc(title)}</h2>
+            <div style="font-size:12.5px;color:var(--text-muted);">${esc(scopeLabel)}</div>
+            <h2 style="font-size:20px;font-weight:600;letter-spacing:-0.02em;margin-top:2px;">${esc(title)}</h2>
           </div>
         </div>
         <div class="report-export-time">Diekspor ${esc(m.generated_at)}</div>

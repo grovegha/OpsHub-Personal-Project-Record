@@ -13,7 +13,21 @@ import {
   renderProgressBarHtml,
   api,
   showToast,
-} from './core.js?v=3.6.0';
+} from './core.js?v=3.6.1';
+
+function formatReadableToday(isoDate) {
+  if (!isoDate) return '';
+  try {
+    return new Date(`${isoDate}T00:00:00`).toLocaleDateString('id-ID', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+  } catch {
+    return isoDate;
+  }
+}
 
 export function renderDashboardView() {
   const k = state.kpis || {};
@@ -29,7 +43,7 @@ export function renderDashboardView() {
     }
   }
   document.getElementById('dash-title').textContent = titleText;
-  document.getElementById('dash-kicker').textContent = `01 / WORKSPACE · ${state.today}`;
+  document.getElementById('dash-kicker').textContent = formatReadableToday(state.today);
 
   document.getElementById('kpi-today-logs').textContent = k.today_logs ?? 0;
   document.getElementById('kpi-month-logs').textContent = `${k.month_logs ?? 0} log bulan ini`;
@@ -107,26 +121,26 @@ export function renderDashboardView() {
   const projWrap = document.getElementById('dash-active-projects');
   const activeParents = state.parents.filter((p) => p.status === 'ACTIVE').slice(0, 6);
   if (!activeParents.length) {
-    projWrap.innerHTML = `<div class="empty-state">Belum ada Parent Pekerjaan aktif.</div>`;
+    projWrap.innerHTML = `<div class="empty-state">Belum ada proyek atau rutinitas aktif.</div>`;
   } else {
     projWrap.innerHTML = activeParents
       .map(
         (p) => `
         <div class="feed-item feed-item-interactive" data-open-parent-id="${p.id}">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:${p.tracking_mode === 'ROUTINE' ? '0' : '8px'};flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:7px;min-width:0;flex-wrap:wrap;">
               ${ownerBadgeHtml(p.owner_name)}
               <span class="badge badge-entity" style="background:${esc(p.entity_color)}">${esc(p.entity_code)}</span>
+              <span style="font-size:13.5px;font-weight:500;color:var(--text);">${esc(p.title)}</span>
               <span class="badge badge-role">${esc(p.role_tag)}</span>
-              <strong style="font-size:13px;">${esc(p.title)}</strong>
             </div>
-            <div style="display:flex;align-items:center;gap:6px;">
-              <span style="font-family:var(--font-mono);font-size:11.5px;font-weight:700;">
-                ${p.tracking_mode === 'ROUTINE' ? `${p.log_count}x Rutin` : `${p.progress_pct || 0}%`}
+            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+              <span class="mono-num" style="font-size:12px;font-weight:600;color:var(--text-muted);">
+                ${p.tracking_mode === 'ROUTINE' ? `${p.log_count}x rutin` : `${p.progress_pct || 0}%`}
               </span>
               ${
                 !state.readOnly
-                  ? `<button type="button" class="btn btn-sm btn-outline" data-quick-log-parent="${p.id}" title="Catat pekerjaan untuk proyek ini">+ Log</button>`
+                  ? `<button type="button" class="btn btn-sm btn-secondary btn-pill" data-quick-log-parent="${p.id}" title="Catat pekerjaan untuk proyek ini">+ Log</button>`
                   : ''
               }
             </div>
@@ -141,27 +155,27 @@ export function renderDashboardView() {
   // 3. Due / Carryover Plans (with 1-click Reschedule +1 day)
   const plansWrap = document.getElementById('dash-due-plans');
   if (!state.duePlans.length) {
-    plansWrap.innerHTML = `<div class="empty-state">Tidak ada antrean rencana jatuh tempo hari ini.</div>`;
+    plansWrap.innerHTML = `<div class="empty-state">Tidak ada rencana jatuh tempo hari ini.</div>`;
   } else {
     plansWrap.innerHTML = state.duePlans
       .slice(0, 6)
       .map(
         (pl) => `
-        <div class="feed-item" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-          <div>
-            <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-bottom:3px;">
+        <div class="feed-item" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div style="min-width:0;flex:1;">
+            <div style="font-size:13.5px;font-weight:500;color:var(--text);margin-bottom:4px;">${esc(pl.plan_text)}</div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--text-muted);">
               ${ownerBadgeHtml(pl.owner_name)}
               <span class="badge badge-entity" style="background:${esc(pl.entity_color)}">${esc(pl.entity_code)}</span>
-              <strong style="font-size:12.5px;">${esc(pl.parent_title)}</strong>
-              <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-light);">${esc(pl.target_date)}</span>
+              <span>${esc(pl.parent_title)}</span>
+              <span class="mono-num" style="color:var(--text-light);">· ${esc(pl.target_date)}</span>
             </div>
-            <div style="font-size:12.5px;">${esc(pl.plan_text)}</div>
           </div>
           ${
             !state.readOnly
-              ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
-                  <button type="button" class="btn btn-sm btn-primary" onclick="jumpAndExecutePlan(${pl.id})">Catat</button>
-                  <button type="button" class="btn btn-sm btn-outline" data-dash-reschedule="${pl.id}">+1 Hr</button>
+              ? `<div style="display:flex;gap:6px;flex-shrink:0;">
+                  <button type="button" class="btn btn-sm btn-primary btn-pill" onclick="jumpAndExecutePlan(${pl.id})">Catat</button>
+                  <button type="button" class="btn btn-sm btn-outline btn-pill" data-dash-reschedule="${pl.id}">+1 Hr</button>
                 </div>`
               : ''
           }
@@ -175,29 +189,29 @@ export function renderDashboardView() {
   const logsWrap = document.getElementById('dash-recent-logs');
   const recentLogs = state.dashboard.recent_logs || [];
   if (!recentLogs.length) {
-    logsWrap.innerHTML = `<div class="empty-state">Belum ada riwayat log pekerjaan tercatat.</div>`;
+    logsWrap.innerHTML = `<div class="empty-state">Belum ada riwayat pekerjaan tercatat.</div>`;
   } else {
     logsWrap.innerHTML = recentLogs
       .slice(0, 6)
       .map(
         (lg) => `
         <div class="feed-item feed-item-interactive" data-open-log-date="${esc(lg.report_date)}">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
-            <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+            <div style="display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap;">
               ${ownerBadgeHtml(lg.owner_name)}
               <span class="badge badge-entity" style="background:${esc(lg.entity_color)}">${esc(lg.entity_code)}</span>
-              <strong style="font-size:12.5px;">${esc(lg.parent_title)}</strong>
+              <span style="font-size:13.5px;font-weight:500;color:var(--text);">${esc(lg.parent_title)}</span>
             </div>
-            <div style="display:flex;align-items:center;gap:6px;">
-              <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-light);">${esc(lg.report_date)} ${esc(lg.log_time)}</span>
+            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+              <span class="mono-num" style="font-size:11.5px;color:var(--text-light);">${esc(lg.report_date)} ${esc(lg.log_time)}</span>
               ${
                 !state.readOnly
-                  ? `<button type="button" class="btn btn-sm btn-outline" data-dup-recent-log="${lg.id}" title="Salin ke log baru hari ini">Ulangi</button>`
+                  ? `<button type="button" class="btn btn-sm btn-secondary btn-pill" data-dup-recent-log="${lg.id}" title="Salin ke log baru hari ini">Ulangi</button>`
                   : ''
               }
             </div>
           </div>
-          <div style="font-size:12.5px;color:var(--text-muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">
+          <div style="font-size:13px;color:var(--text-muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">
             ${esc(lg.work_description)}
           </div>
         </div>
@@ -216,22 +230,22 @@ export function renderDashboardView() {
       .slice(0, 6)
       .map(
         (ct) => `
-        <div class="feed-item" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-          <div>
-            <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:3px;">
+        <div class="feed-item" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div style="min-width:0;flex:1;">
+            <div style="font-size:13.5px;font-weight:500;color:var(--text);margin-bottom:4px;">
+              ${esc(ct.item_label)}
+              ${ct.receipt_key ? `<a href="${receiptUrl(ct.receipt_key)}" target="_blank" style="margin-left:6px;font-size:12px;color:var(--text-muted);text-decoration:underline;text-underline-offset:2px;">Nota</a>` : ''}
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
               ${ownerBadgeHtml(ct.owner_name)}
               <span class="badge badge-entity" style="background:${esc(ct.entity_color)}">${esc(ct.entity_code)}</span>
               ${statusBadgeHtml(ct.reimburse_status, ct.tx_type)}
-              <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-light);">${esc(ct.tx_date)}</span>
-            </div>
-            <div style="font-size:12.5px;font-weight:600;">
-              ${esc(ct.item_label)}
-              ${ct.receipt_key ? `<a href="${receiptUrl(ct.receipt_key)}" target="_blank" style="margin-left:6px;font-size:11.5px;color:var(--text);text-decoration:underline;">Nota</a>` : ''}
+              <span class="mono-num" style="font-size:11.5px;color:var(--text-light);">${esc(ct.tx_date)}</span>
             </div>
           </div>
-          <div style="text-align:right;">
-            <div class="mono-num" style="font-weight:700;font-size:13px;">${formatRp(ct.amount_total)}</div>
-            ${ct.outstanding > 0 ? `<div class="mono-num" style="font-size:11px;color:var(--swiss-red);font-weight:600;">Sisa ${formatRp(ct.outstanding)}</div>` : ''}
+          <div style="text-align:right;flex-shrink:0;">
+            <div class="mono-num" style="font-weight:600;font-size:13.5px;color:var(--text);">${formatRp(ct.amount_total)}</div>
+            ${ct.outstanding > 0 ? `<div class="mono-num" style="font-size:11.5px;color:var(--danger);font-weight:500;">Sisa ${formatRp(ct.outstanding)}</div>` : ''}
           </div>
         </div>
       `

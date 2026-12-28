@@ -5,7 +5,7 @@
 export const state = {
   csrfToken: document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
   mode: '',
-  appVersion: '3.6.0',
+  appVersion: '3.6.1',
   aiEnabled: false,
   aiProvider: 'openai',
   user: {
@@ -359,7 +359,7 @@ export function setTheme(theme) {
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
-    metaTheme.setAttribute('content', clean === 'dark' ? '#09090b' : '#fafafa');
+    metaTheme.setAttribute('content', clean === 'dark' ? '#0c0c0e' : '#f5f5f5');
   }
 
   document.querySelectorAll('#settings-theme-tabs .seg-btn').forEach((btn) => {

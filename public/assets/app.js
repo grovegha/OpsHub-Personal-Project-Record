@@ -20,8 +20,8 @@ import {
   openMobileSidebar,
   toggleSidebar,
   closeOpenOverlayModals,
-} from './js/core.js?v=3.6.0';
-import { renderDashboardView, bindDashboardEvents } from './js/dashboard.js?v=3.6.0';
+} from './js/core.js?v=3.6.1';
+import { renderDashboardView, bindDashboardEvents } from './js/dashboard.js?v=3.6.1';
 import {
   populateParentSelects,
   loadDailyView,
@@ -32,22 +32,23 @@ import {
   duplicateWorkLogPayload,
   registerDailyGlobals,
   bindDailyEvents,
-} from './js/daily.js?v=3.6.0';
-import { loadPeriodReport, bindReportEvents } from './js/reports.js?v=3.6.0';
+} from './js/daily.js?v=3.6.1';
+import { loadPeriodReport, bindReportEvents } from './js/reports.js?v=3.6.1';
 import {
   renderAdvanceSummaryCards,
   loadCashflowLedger,
   openStandaloneCashModal,
   registerCashflowGlobals,
   bindCashflowEvents,
-} from './js/cashflow.js?v=3.6.0';
+} from './js/cashflow.js?v=3.6.1';
 import {
   renderMasterTables,
   loadManagedUsers,
   auditOrphanStorage,
   registerAdminGlobals,
   bindAdminEvents,
-} from './js/admin.js?v=3.6.0';
+} from './js/admin.js?v=3.6.1';
+import { initUiControls, closeActiveUiPopover } from './js/ui-controls.js?v=3.6.1';
 
 const VALID_VIEWS = new Set(['dashboard', 'daily', 'reports', 'cashflow', 'configuration', 'settings']);
 
@@ -185,6 +186,7 @@ async function loadSettingsView() {
 
 function switchView(viewName, dailyDate = state.selectedDate, { syncHash = true } = {}) {
   const safeView = VALID_VIEWS.has(viewName) ? viewName : 'dashboard';
+  closeActiveUiPopover();
   closeMobileSidebar();
   const changedView = state.activeView !== safeView;
   state.activeView = safeView;
@@ -468,6 +470,7 @@ document.addEventListener('DOMContentLoaded', () => {
       e.preventDefault();
       openPalette?.();
     } else if (e.key === 'Escape') {
+      if (closeActiveUiPopover({ restoreFocus: true })) return;
       closeOpenOverlayModals();
     }
   });
@@ -571,6 +574,9 @@ document.addEventListener('DOMContentLoaded', () => {
   bindReportEvents();
   bindCashflowEvents();
   bindAdminEvents(applyRoleUiState);
+
+  // Upgrade native select, date, and time inputs to custom shadcn popovers
+  initUiControls();
 
   initApp();
 });
