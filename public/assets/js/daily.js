@@ -19,7 +19,7 @@ import {
   receiptUrl,
   statusBadgeHtml,
   renderProgressBarHtml,
-} from './core.js?v=3.6.1';
+} from './core.js?v=3.6.2';
 
 export const projectFieldIds = ['log-parent-select', 'plan-parent-select', 'sc-parent'];
 const workLogDraftFields = [

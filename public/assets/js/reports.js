@@ -13,7 +13,7 @@ import {
   statusBadgeHtml,
   renderProgressBarHtml,
   copyToClipboard,
-} from './core.js?v=3.6.1';
+} from './core.js?v=3.6.2';
 
 let reportRequest = 0;
 let printingReport = false;

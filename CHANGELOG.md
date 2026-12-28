@@ -5,6 +5,16 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [3.6.2] - 2026-12-28
+
+### Added
+- **Modular Interactive Bento Dashboard & Widget Editor**:
+  - Redesigned the Dashboard into a calm 3-tier 4-column Bento canvas: 4 KPI tiles (with Hero inverted `Log Hari Ini`), 7-day monochrome pill activity bar chart (`Aktivitas 7 Hari`), interactive weekly calendar strip (`Kalender Pekan`), circular SVG project progress ring (`Progres Proyek`), and a unified tabbed workspace card (`Tindak Lanjut`, `Proyek`, `Aktivitas`, `Mutasi Kas`) replacing 4 stacked list boxes.
+  - Added full Edit Layout mode (`Atur Layout` toggle): pointer drag-to-reorder with 60fps FLIP animations, curved bottom-right corner drag-to-resize with live ghost outline, `S`/`M`/`L`/`W` size presets, hide/show widget pills (including optional standalone `Tindak Lanjut`, `Proyek Aktif`, and `Mutasi Kas` cards), `Reset Default`, and per-user `localStorage` persistence.
+  - Enriched `/opshub-api/bootstrap` with lightweight 7-day activity series (`dashboard.activity_7d`), 28-day date activity counts (`dashboard.activity_by_date`), and `kpis.avg_project_progress` with zero database schema changes.
+
+---
+
 ## [3.6.1] - 2026-12-28
 
 ### Changed

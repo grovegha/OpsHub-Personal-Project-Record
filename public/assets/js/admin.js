@@ -13,7 +13,7 @@ import {
   ownerBadgeHtml,
   api,
   renderProgressBarHtml,
-} from './core.js?v=3.6.1';
+} from './core.js?v=3.6.2';
 
 let lastOrphanAudit = null;
 

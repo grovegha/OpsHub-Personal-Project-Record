@@ -5,7 +5,7 @@
 export const state = {
   csrfToken: document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
   mode: '',
-  appVersion: '3.6.1',
+  appVersion: '3.6.2',
   aiEnabled: false,
   aiProvider: 'openai',
   user: {
@@ -31,6 +31,8 @@ export const state = {
     recent_logs: [],
     recent_cash: [],
     member_matrix: [],
+    activity_7d: [],
+    activity_by_date: {},
   },
   dailyData: null,
   lastReportData: null,
@@ -350,7 +352,11 @@ export function getActiveTheme() {
 
 export function setTheme(theme) {
   const clean = theme === 'dark' ? 'dark' : 'light';
-  document.documentElement.setAttribute('data-theme', clean);
+  const root = document.documentElement;
+  root.classList.add('theme-switching');
+  root.setAttribute('data-theme', clean);
+  void root.offsetHeight;
+  root.classList.remove('theme-switching');
   try {
     localStorage.setItem('opshub-theme', clean);
   } catch {

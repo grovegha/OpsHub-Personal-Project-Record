@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#09090b" />
   <meta name="csrf-token" content="{{ csrf_token() }}" />
   <title>OpsHub</title>
-  <link rel="manifest" href="./manifest.json?v={{ config('app.version', '3.6.1') }}" />
+  <link rel="manifest" href="./manifest.json?v={{ config('app.version', '3.6.2') }}" />
   <link rel="icon" href="./favicon.ico" sizes="16x16 32x32 48x48" />
   <link rel="icon" type="image/svg+xml" href="./assets/brand/opshub-favicon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/brand/opshub-apple-touch.png" />
@@ -25,7 +25,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./assets/styles.css?v={{ config('app.version', '3.6.1') }}" />
+  <link rel="stylesheet" href="./assets/styles.css?v={{ config('app.version', '3.6.2') }}" />
 </head>
 <body>
 
@@ -203,7 +203,7 @@
         </div>
 
         <!-- =============================================================== -->
-        <!-- VIEW A: DASHBOARD UTAMA -->
+        <!-- VIEW A: DASHBOARD UTAMA (MODULAR BENTO CANVAS) -->
         <!-- =============================================================== -->
         <section id="view-dashboard" class="view-section">
           <div class="page-header no-print">
@@ -217,42 +217,22 @@
                 <span>Cari...</span>
                 <kbd class="kbd-chip">Ctrl+K</kbd>
               </button>
-              <button type="button" class="btn btn-outline btn-pill" id="btn-dash-to-reports">Report Archive</button>
+              <button type="button" class="icon-pill-btn" id="btn-dash-edit-layout" title="Atur posisi & ukuran widget" aria-label="Atur layout dashboard" aria-pressed="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>
+              </button>
               <button type="button" class="btn btn-primary btn-pill write-only" id="btn-dash-to-daily">+ Catat Pekerjaan</button>
             </div>
           </div>
 
-          <div class="kpi-grid">
-            <div class="kpi-card kpi-card-hero">
-              <div class="kpi-head">
-                <span class="kpi-label">Log Hari Ini</span>
-              </div>
-              <div class="kpi-val" id="kpi-today-logs">0</div>
-              <div class="kpi-sub">
-                <svg class="kpi-trend-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
-                <span id="kpi-month-logs">0 log bulan ini</span>
-              </div>
+          <!-- Edit Layout Arrangement Strip -->
+          <div id="dash-edit-bar" class="bento-edit-bar no-print hidden">
+            <div class="bento-edit-bar-left">
+              <span class="bento-edit-hint">Seret kartu untuk pindah · Tarik sudut kanan-bawah untuk ubah ukuran</span>
+              <div id="dash-hidden-tiles" class="bento-hidden-pills"></div>
             </div>
-            <div class="kpi-card">
-              <div class="kpi-head">
-                <span class="kpi-label">Proyek Aktif</span>
-              </div>
-              <div class="kpi-val" id="kpi-active-parents">0</div>
-              <div class="kpi-sub" id="kpi-completed-parents">0 selesai</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-head">
-                <span class="kpi-label">Piutang Reimburse</span>
-              </div>
-              <div class="kpi-val is-alert" id="kpi-unpaid-reimburse">Rp 0</div>
-              <div class="kpi-sub" id="kpi-unpaid-count">0 item belum cair</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-head">
-                <span class="kpi-label">Saldo Uang Muka</span>
-              </div>
-              <div class="kpi-val" id="kpi-advance-net">Rp 0</div>
-              <div class="kpi-sub" id="kpi-advance-flow">Masuk Rp 0 · Keluar Rp 0</div>
+            <div class="bento-edit-bar-actions">
+              <button type="button" class="btn btn-sm btn-outline btn-pill" id="btn-dash-reset-layout">Reset Default</button>
+              <button type="button" class="btn btn-sm btn-primary btn-pill" id="btn-dash-done-layout">Selesai</button>
             </div>
           </div>
 
@@ -264,50 +244,8 @@
             <div id="dash-division-matrix-table"></div>
           </div>
 
-          <div class="bento-2col dash-work-overview">
-            <!-- Due / Carryover Plans -->
-            <div class="card">
-              <div class="card-header">
-                <h2 class="card-title">Perlu ditindaklanjuti <span id="kpi-due-plans" class="title-count-pill">0</span></h2>
-                <button type="button" class="card-action-icon" id="btn-dash-to-plans" title="Buka Daily Report" aria-label="Buka Daily Report">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
-                </button>
-              </div>
-              <div id="dash-due-plans"></div>
-            </div>
-
-            <!-- Active Project Progress -->
-            <div class="card">
-              <div class="card-header">
-                <h2 class="card-title">Progres proyek aktif</h2>
-                <button type="button" class="card-action-icon" id="btn-dash-to-config" title="Kelola Proyek" aria-label="Kelola Proyek">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
-                </button>
-              </div>
-              <div id="dash-active-projects"></div>
-            </div>
-          </div>
-
-          <div class="bento-2col">
-            <!-- Recent Work Logs -->
-            <div class="card">
-              <div class="card-header">
-                <h2 class="card-title">Aktivitas terbaru</h2>
-              </div>
-              <div id="dash-recent-logs"></div>
-            </div>
-
-            <!-- Recent Cashflow -->
-            <div class="card">
-              <div class="card-header">
-                <h2 class="card-title">Mutasi kas terbaru</h2>
-                <button type="button" class="card-action-icon" id="btn-dash-to-cash" title="Buka Buku Kas" aria-label="Buka Buku Kas">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
-                </button>
-              </div>
-              <div id="dash-recent-cash"></div>
-            </div>
-          </div>
+          <!-- Modular 4-Column Interactive Bento Canvas -->
+          <div id="dash-bento-grid" class="bento-grid"></div>
         </section>
 
         <!-- =============================================================== -->
@@ -1235,6 +1173,6 @@
 
   <div id="toast" class="toast hidden" role="status"></div>
 
-  <script type="module" src="./assets/app.js?v={{ config('app.version', '3.6.1') }}"></script>
+  <script type="module" src="./assets/app.js?v={{ config('app.version', '3.6.2') }}"></script>
 </body>
 </html>

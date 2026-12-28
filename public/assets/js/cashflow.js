@@ -17,8 +17,8 @@ import {
   receiptUrl,
   statusBadgeHtml,
   bindModalBackdropClose,
-} from './core.js?v=3.6.1';
-import { refreshProjectTrigger } from './daily.js?v=3.6.1';
+} from './core.js?v=3.6.2';
+import { refreshProjectTrigger } from './daily.js?v=3.6.2';
 
 let cashRequest = 0;
 let cashPage = 1;

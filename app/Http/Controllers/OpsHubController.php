@@ -165,6 +165,30 @@ class OpsHubController extends Controller
         $todayLogsCount = WorkLog::whereIn('user_id', $userIds)->whereDate('report_date', $today)->count();
         $monthLogsCount = WorkLog::whereIn('user_id', $userIds)->whereBetween('report_date', [$monthStart, $monthEnd])->count();
 
+        $activityWindowStart = now()->subDays(27)->format('Y-m-d');
+        $dailyActivityRaw = WorkLog::whereIn('user_id', $userIds)
+            ->whereDate('report_date', '>=', $activityWindowStart)
+            ->selectRaw('SUBSTR(report_date, 1, 10) as d, COUNT(*) as c')
+            ->groupByRaw('SUBSTR(report_date, 1, 10)')
+            ->pluck('c', 'd');
+
+        $activity7d = [];
+        for ($i = 6; $i >= 0; $i--) {
+            $dIso = now()->subDays($i)->format('Y-m-d');
+            $activity7d[] = [
+                'date' => $dIso,
+                'count' => (int) ($dailyActivityRaw[$dIso] ?? 0),
+            ];
+        }
+        $activityByDate = $dailyActivityRaw->map(fn ($v) => (int) $v)->all();
+
+        $activeProjectsOnly = $formattedParents->filter(
+            fn (array $p) => $p['status'] === 'ACTIVE' && $p['tracking_mode'] !== 'ROUTINE'
+        );
+        $avgProjectProgress = $activeProjectsOnly->isNotEmpty()
+            ? (int) round((float) $activeProjectsOnly->avg('progress_pct'))
+            : 0;
+
         $duePlans = NextPlan::with(['parent.entity', 'user:id,username,name'])
             ->whereIn('user_id', $userIds)
             ->where('status', 'PENDING')
@@ -332,11 +356,15 @@ class OpsHubController extends Controller
                 'advance_net_balance' => $advInTotal - $advOutTotal,
                 'non_reimburse_total' => $nonReimbTotal,
                 'due_plans_count' => $duePlans->count(),
+                'avg_project_progress' => $avgProjectProgress,
+                'active_project_count' => $activeProjectsOnly->count(),
             ],
             'dashboard' => [
                 'recent_logs' => $recentLogs,
                 'recent_cash' => $recentCash,
                 'member_matrix' => $memberMatrix,
+                'activity_7d' => $activity7d,
+                'activity_by_date' => $activityByDate,
             ],
         ]);
     }

@@ -20,8 +20,8 @@ import {
   openMobileSidebar,
   toggleSidebar,
   closeOpenOverlayModals,
-} from './js/core.js?v=3.6.1';
-import { renderDashboardView, bindDashboardEvents } from './js/dashboard.js?v=3.6.1';
+} from './js/core.js?v=3.6.2';
+import { renderDashboardView, bindDashboardEvents } from './js/dashboard.js?v=3.6.2';
 import {
   populateParentSelects,
   loadDailyView,
@@ -32,23 +32,23 @@ import {
   duplicateWorkLogPayload,
   registerDailyGlobals,
   bindDailyEvents,
-} from './js/daily.js?v=3.6.1';
-import { loadPeriodReport, bindReportEvents } from './js/reports.js?v=3.6.1';
+} from './js/daily.js?v=3.6.2';
+import { loadPeriodReport, bindReportEvents } from './js/reports.js?v=3.6.2';
 import {
   renderAdvanceSummaryCards,
   loadCashflowLedger,
   openStandaloneCashModal,
   registerCashflowGlobals,
   bindCashflowEvents,
-} from './js/cashflow.js?v=3.6.1';
+} from './js/cashflow.js?v=3.6.2';
 import {
   renderMasterTables,
   loadManagedUsers,
   auditOrphanStorage,
   registerAdminGlobals,
   bindAdminEvents,
-} from './js/admin.js?v=3.6.1';
-import { initUiControls, closeActiveUiPopover } from './js/ui-controls.js?v=3.6.1';
+} from './js/admin.js?v=3.6.2';
+import { initUiControls, closeActiveUiPopover } from './js/ui-controls.js?v=3.6.2';
 
 const VALID_VIEWS = new Set(['dashboard', 'daily', 'reports', 'cashflow', 'configuration', 'settings']);
 
@@ -552,14 +552,10 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Dashboard Shortcuts
-  document.getElementById('btn-dash-to-daily').addEventListener('click', () => {
+  document.getElementById('btn-dash-to-daily')?.addEventListener('click', () => {
     Promise.resolve(switchView('daily')).catch((err) => showToast(err.message));
     showWorkLogForm();
   });
-  document.getElementById('btn-dash-to-reports').addEventListener('click', () => switchView('reports'));
-  document.getElementById('btn-dash-to-config').addEventListener('click', () => switchView('configuration'));
-  document.getElementById('btn-dash-to-plans').addEventListener('click', () => switchView('daily'));
-  document.getElementById('btn-dash-to-cash').addEventListener('click', () => switchView('cashflow'));
 
   // Superadmin Member Filter Switcher
   document.getElementById('sa-member-filter').addEventListener('change', async (e) => {
